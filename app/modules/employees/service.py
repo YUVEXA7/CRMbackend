@@ -1,0 +1,258 @@
+import uuid
+
+from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
+from app.models.business import AuditLog
+from app.models.identity import Employee
+from app.modules.authorization.permissions import RoleCode
+from app.modules.authorization.policies import AuthenticatedEmployeeContext
+from app.modules.employees.repository import EmployeeRepository
+from app.modules.employees.schemas import (
+    DepartmentOut,
+    DesignationOut,
+    EmployeeAdminUpdateIn,
+    EmployeeCreateIn,
+    EmployeeDetailOut,
+    EmployeeDirectoryOut,
+    ReportingInfoOut,
+    SelfProfileUpdateIn,
+)
+
+
+def _to_directory(emp: Employee) -> EmployeeDirectoryOut:
+    return EmployeeDirectoryOut(
+        id=emp.id,
+        employee_code=emp.employee_code,
+        full_name=emp.full_name,
+        work_email=emp.work_email,
+        department=emp.department.name,
+        designation=emp.designation.title,
+        reporting_manager_id=emp.reporting_manager_id,
+        role=emp.role.code,
+        office_location=emp.office_location,
+        status=emp.status,
+    )
+
+
+def _to_detail(emp: Employee) -> EmployeeDetailOut:
+    return EmployeeDetailOut(
+        id=emp.id,
+        employee_code=emp.employee_code,
+        full_name=emp.full_name,
+        work_email=emp.work_email,
+        personal_email=emp.personal_email,
+        phone=emp.phone,
+        date_of_birth=emp.date_of_birth,
+        address=emp.address,
+        emergency_contact=emp.emergency_contact,
+        department=emp.department.name,
+        designation=emp.designation.title,
+        reporting_manager_id=emp.reporting_manager_id,
+        role=emp.role.code,
+        joining_date=emp.joining_date,
+        employment_type=emp.employment_type,
+        office_location=emp.office_location,
+        status=emp.status,
+    )
+
+
+class EmployeeService:
+    def __init__(self, repo: EmployeeRepository) -> None:
+        self._repo = repo
+
+    async def list_employees(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        *,
+        search: str | None,
+        department_id: uuid.UUID | None,
+        designation_id: uuid.UUID | None,
+        role_code: str | None,
+        status: str | None,
+        scope: str,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[EmployeeDirectoryOut], int]:
+        manager_scope: uuid.UUID | None = None
+        employee_scope: uuid.UUID | None = None
+
+        if actor.role_code == RoleCode.EMPLOYEE:
+            employee_scope = actor.employee_id
+        elif actor.role_code == RoleCode.MANAGER or scope == "team":
+            manager_scope = actor.employee_id
+
+        items, total = await self._repo.list_employees(
+            search=search,
+            department_id=department_id,
+            designation_id=designation_id,
+            role_code=role_code,
+            status=status,
+            manager_id_scope=manager_scope,
+            employee_id_scope=employee_scope,
+            page=page,
+            page_size=page_size,
+        )
+        return [_to_directory(e) for e in items], total
+
+    async def get_my_profile(self, actor: AuthenticatedEmployeeContext) -> EmployeeDetailOut:
+        emp = await self._repo.get_by_id(actor.employee_id)
+        if emp is None:
+            raise NotFoundError("Employee profile not found.")
+        return _to_detail(emp)
+
+    async def update_my_profile(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        payload: SelfProfileUpdateIn,
+    ) -> EmployeeDetailOut:
+        emp = await self._repo.get_by_id(actor.employee_id)
+        if emp is None:
+            raise NotFoundError("Employee profile not found.")
+
+        updates = payload.model_dump(exclude_unset=True)
+        for field, value in updates.items():
+            setattr(emp, field, value)
+
+        updated = await self._repo.update(emp)
+        await self._repo.add_audit_log(
+            AuditLog(
+                actor_employee_id=actor.employee_id,
+                action="EMPLOYEE_SELF_PROFILE_UPDATED",
+                entity_type="employee",
+                entity_id=emp.id,
+                metadata_json={"updated_fields": sorted(updates.keys())},
+            )
+        )
+        return _to_detail(updated)
+
+    async def get_employee_detail(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        employee_id: uuid.UUID,
+    ) -> EmployeeDetailOut:
+        emp = await self._repo.get_by_id(employee_id)
+        if emp is None:
+            raise NotFoundError("Employee not found.")
+
+        is_admin = actor.role_code in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+        is_self = actor.employee_id == emp.id
+        is_manager_of_emp = (
+            actor.role_code == RoleCode.MANAGER and emp.reporting_manager_id == actor.employee_id
+        )
+        if not (is_admin or is_self or is_manager_of_emp):
+            raise ForbiddenError("You are not authorized to view this employee.")
+        return _to_detail(emp)
+
+    async def create_employee(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        payload: EmployeeCreateIn,
+    ) -> EmployeeDetailOut:
+        if actor.role_code not in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
+            raise ForbiddenError("Only HR Admin or Super Admin can create employees.")
+
+        existing = await self._repo.get_by_code_or_email(
+            payload.employee_code, str(payload.work_email)
+        )
+        if existing is not None:
+            raise ConflictError("Employee code or work email already exists.")
+
+        role = await self._repo.get_role_by_code(payload.role_code)
+        if role is None:
+            raise AppError(code="INVALID_ROLE", message="Unknown role code.", status_code=422)
+
+        emp = Employee(
+            employee_code=payload.employee_code.strip(),
+            full_name=payload.full_name.strip(),
+            work_email=str(payload.work_email).lower(),
+            phone=payload.phone.strip(),
+            department_id=payload.department_id,
+            designation_id=payload.designation_id,
+            reporting_manager_id=payload.reporting_manager_id,
+            role_id=role.id,
+            joining_date=payload.joining_date,
+            employment_type=payload.employment_type,
+            office_location=payload.office_location,
+            status="Active",
+        )
+        created = await self._repo.create(emp)
+        await self._repo.add_audit_log(
+            AuditLog(
+                actor_employee_id=actor.employee_id,
+                action="EMPLOYEE_CREATED",
+                entity_type="employee",
+                entity_id=created.id,
+                metadata_json={"employee_code": created.employee_code, "role": role.code},
+            )
+        )
+        return _to_detail(created)
+
+    async def update_employee(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        employee_id: uuid.UUID,
+        payload: EmployeeAdminUpdateIn,
+    ) -> EmployeeDetailOut:
+        if actor.role_code not in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
+            raise ForbiddenError("Only HR Admin or Super Admin can update employees.")
+
+        emp = await self._repo.get_by_id(employee_id)
+        if emp is None:
+            raise NotFoundError("Employee not found.")
+
+        if payload.reporting_manager_id == employee_id:
+            raise ConflictError("An employee cannot report to themselves.")
+
+        updates = payload.model_dump(exclude_unset=True)
+        previous_status = emp.status
+        for field, value in updates.items():
+            setattr(emp, field, value)
+
+        updated = await self._repo.update(emp)
+        await self._repo.add_audit_log(
+            AuditLog(
+                actor_employee_id=actor.employee_id,
+                action="EMPLOYEE_STATUS_CHANGED"
+                if "status" in updates and updates["status"] != previous_status
+                else "EMPLOYEE_UPDATED",
+                entity_type="employee",
+                entity_id=emp.id,
+                metadata_json={"updated_fields": sorted(updates.keys())},
+            )
+        )
+        return _to_detail(updated)
+
+    async def get_reporting(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        employee_id: uuid.UUID,
+    ) -> ReportingInfoOut:
+        detail = await self.get_employee_detail(actor, employee_id)
+        mgr = (
+            await self._repo.get_by_id(detail.reporting_manager_id)
+            if detail.reporting_manager_id
+            else None
+        )
+        return ReportingInfoOut(
+            employee_id=employee_id,
+            reporting_manager=_to_directory(mgr) if mgr else None,
+        )
+
+    async def get_team(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        employee_id: uuid.UUID,
+    ) -> list[EmployeeDirectoryOut]:
+        is_admin = actor.role_code in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+        is_self_manager = actor.role_code == RoleCode.MANAGER and actor.employee_id == employee_id
+        if not (is_admin or is_self_manager):
+            raise ForbiddenError("Not authorized to view this team.")
+        team = await self._repo.get_team(employee_id)
+        return [_to_directory(e) for e in team]
+
+    async def list_departments(self) -> list[DepartmentOut]:
+        depts = await self._repo.list_departments()
+        return [DepartmentOut(id=d.id, name=d.name, code=d.code) for d in depts]
+
+    async def list_designations(self) -> list[DesignationOut]:
+        desigs = await self._repo.list_designations()
+        return [DesignationOut(id=d.id, title=d.title) for d in desigs]

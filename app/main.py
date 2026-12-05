@@ -1,0 +1,96 @@
+import logging
+import time
+import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.v1.endpoints.health import router as health_router
+from app.api.v1.router import api_v1_router
+from app.core.config import Settings, get_settings
+from app.core.exceptions import register_exception_handlers
+from app.core.logging import actor_id_ctx, configure_logging, request_id_ctx
+from app.db.session import dispose_engine
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    settings = get_settings()
+    logger.info(
+        "Starting YUVEXA backend",
+        extra={
+            "extra_fields": {
+                "environment": settings.APP_ENV,
+                "version": settings.APP_VERSION,
+            }
+        },
+    )
+    yield
+    await dispose_engine()
+    logger.info("YUVEXA backend shutdown complete")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    cfg = settings or get_settings()
+    configure_logging(cfg.LOG_LEVEL)
+
+    app = FastAPI(
+        title=cfg.APP_NAME,
+        version=cfg.APP_VERSION,
+        description="FastAPI backend foundation for the YUVEXA internal Employee App.",
+        docs_url="/docs" if cfg.APP_ENV != "production" else None,
+        redoc_url="/redoc" if cfg.APP_ENV != "production" else None,
+        lifespan=lifespan,
+    )
+    app.state.settings = cfg
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.CORS_ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    )
+
+    @app.middleware("http")
+    async def request_correlation_middleware(
+        request: Request,
+        call_next,
+    ) -> Response:
+        req_id = request.headers.get("X-Request-ID") or f"req_{uuid.uuid4().hex[:12]}"
+        req_token = request_id_ctx.set(req_id)
+        actor_token = actor_id_ctx.set(None)
+        start = time.perf_counter()
+        try:
+            response = await call_next(request)
+        finally:
+            duration_ms = round((time.perf_counter() - start) * 1000, 2)
+            logger.info(
+                "HTTP request processed",
+                extra={
+                    "extra_fields": {
+                        "method": request.method,
+                        "path": request.url.path,
+                        "duration_ms": duration_ms,
+                    }
+                },
+            )
+            actor_id_ctx.reset(actor_token)
+            request_id_ctx.reset(req_token)
+        response.headers["X-Request-ID"] = req_id
+        return response
+
+    register_exception_handlers(app)
+
+    # Expose liveness & readiness at root (/health/live, /health/ready) for Railway
+    app.include_router(health_router)
+    app.include_router(api_v1_router, prefix=cfg.API_V1_PREFIX)
+
+    return app
+
+
+app = create_app()

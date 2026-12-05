@@ -1,0 +1,13 @@
+.venv
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+!.env.example
+.git
+tests
+docs
+PHASE_6_2_IMPLEMENTATION_REPORT.md

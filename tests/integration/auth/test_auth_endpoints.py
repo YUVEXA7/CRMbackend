@@ -1,0 +1,137 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import jwt
+from fastapi import APIRouter, Depends
+from httpx import ASGITransport, AsyncClient
+
+from app.core.config import Settings
+from app.core.dependencies import (
+    get_identity_service,
+    require_permissions,
+    require_roles,
+)
+from app.main import create_app
+from app.modules.authorization.permissions import (
+    ROLE_PERMISSION_MATRIX,
+    PermissionCode,
+    RoleCode,
+)
+from app.modules.identity.service import IdentityService
+from tests.unit.authorization.test_rbac import _fake_employee
+
+
+def _build_token(settings: Settings, auth_user_id: uuid.UUID) -> str:
+    now = datetime.now(UTC)
+    return jwt.encode(
+        {
+            "sub": str(auth_user_id),
+            "email": "user@yuvexa.com",
+            "aud": settings.SUPABASE_JWT_AUDIENCE,
+            "iss": settings.expected_jwt_issuer,
+            "exp": int((now + timedelta(minutes=15)).timestamp()),
+        },
+        settings.SUPABASE_JWT_SECRET,
+        algorithm="HS256",
+    )
+
+
+async def test_auth_me_and_permissions_enforce_auth_and_rbac(
+    test_settings: Settings,
+) -> None:
+    emp_auth_id = uuid.uuid4()
+    hr_auth_id = uuid.uuid4()
+    inactive_auth_id = uuid.uuid4()
+
+    records = {
+        emp_auth_id: _fake_employee(auth_user_id=emp_auth_id, role_code=RoleCode.EMPLOYEE.value),
+        hr_auth_id: _fake_employee(auth_user_id=hr_auth_id, role_code=RoleCode.HR_ADMIN.value),
+        inactive_auth_id: _fake_employee(
+            auth_user_id=inactive_auth_id,
+            role_code=RoleCode.EMPLOYEE.value,
+            status="Inactive",
+        ),
+    }
+
+    class _MockRepo:
+        async def get_employee_by_auth_user_id(self, uid: uuid.UUID):
+            return records.get(uid)
+
+    app = create_app(test_settings)
+    app.dependency_overrides[get_identity_service] = lambda: IdentityService(_MockRepo())
+
+    protected = APIRouter()
+
+    @protected.get("/_test/hr-only")
+    async def hr_only(
+        _=Depends(require_roles(RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)),
+        __=Depends(require_permissions(PermissionCode.PAYROLL_ADMINISTER)),
+    ) -> dict[str, bool]:
+        return {"ok": True}
+
+    app.include_router(protected)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        # Unauthenticated -> 401
+        assert (await client.get("/api/v1/auth/me")).status_code == 401
+        assert (await client.get("/api/v1/auth/permissions")).status_code == 401
+
+        # Unmapped Supabase user -> 403
+        unmapped_token = _build_token(test_settings, uuid.uuid4())
+        assert (
+            await client.get(
+                "/api/v1/auth/me",
+                headers={"Authorization": f"Bearer {unmapped_token}"},
+            )
+        ).status_code == 403
+
+        # Inactive employee -> 403
+        inactive_token = _build_token(test_settings, inactive_auth_id)
+        assert (
+            await client.get(
+                "/api/v1/auth/me",
+                headers={"Authorization": f"Bearer {inactive_token}"},
+            )
+        ).status_code == 403
+
+        # Valid employee -> 200 on /me and /permissions, 403 on HR route even with spoofed headers
+        emp_token = _build_token(test_settings, emp_auth_id)
+        me_resp = await client.get(
+            "/api/v1/auth/me",
+            headers={
+                "Authorization": f"Bearer {emp_token}",
+                "X-User-Role": "super_admin",
+                "X-Employee-Id": str(uuid.uuid4()),
+            },
+        )
+        assert me_resp.status_code == 200
+        assert me_resp.json()["data"]["role"] == "employee"
+
+        perm_resp = await client.get(
+            "/api/v1/auth/permissions",
+            headers={"Authorization": f"Bearer {emp_token}"},
+        )
+        assert perm_resp.status_code == 200
+        assert perm_resp.json()["data"]["is_admin_access"] is False
+        assert len(perm_resp.json()["data"]["permissions"]) == len(
+            ROLE_PERMISSION_MATRIX[RoleCode.EMPLOYEE]
+        )
+
+        denied_resp = await client.get(
+            "/_test/hr-only?role=super_admin",
+            headers={
+                "Authorization": f"Bearer {emp_token}",
+                "X-User-Role": "super_admin",
+            },
+        )
+        assert denied_resp.status_code == 403
+
+        # HR Admin -> 200 on HR route
+        hr_token = _build_token(test_settings, hr_auth_id)
+        allowed_resp = await client.get(
+            "/_test/hr-only",
+            headers={"Authorization": f"Bearer {hr_token}"},
+        )
+        assert allowed_resp.status_code == 200
