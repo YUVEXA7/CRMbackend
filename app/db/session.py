@@ -14,6 +14,9 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
 def create_engine_from_settings(settings: Settings) -> AsyncEngine:
+    connect_args: dict[str, object] = {}
+    if ":6543/" in settings.DATABASE_URL or "pooler.supabase.com" in settings.DATABASE_URL:
+        connect_args["statement_cache_size"] = 0
     return create_async_engine(
         settings.DATABASE_URL,
         pool_size=settings.DATABASE_POOL_SIZE,
@@ -21,6 +24,7 @@ def create_engine_from_settings(settings: Settings) -> AsyncEngine:
         pool_timeout=settings.DATABASE_POOL_TIMEOUT,
         pool_pre_ping=True,
         pool_recycle=1800,
+        connect_args=connect_args,
         echo=False,
     )
 
