@@ -54,9 +54,14 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
-        if not value.startswith("postgresql+asyncpg://"):
+        normalized = value.strip()
+        if normalized.startswith("postgres://"):
+            normalized = "postgresql+asyncpg://" + normalized[len("postgres://") :]
+        elif normalized.startswith("postgresql://"):
+            normalized = "postgresql+asyncpg://" + normalized[len("postgresql://") :]
+        if not normalized.startswith("postgresql+asyncpg://"):
             raise ValueError("DATABASE_URL must use the postgresql+asyncpg:// driver")
-        return value
+        return normalized
 
     @model_validator(mode="after")
     def validate_production_requirements(self) -> "Settings":

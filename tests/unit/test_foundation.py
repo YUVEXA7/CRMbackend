@@ -9,7 +9,7 @@ from pydantic import BaseModel, ValidationError
 from app.core.config import Settings
 from app.core.exceptions import NotFoundError
 from app.core.security import SupabaseJWTVerifier
-from app.db.session import get_db_session
+from app.db.session import get_db_session, prepare_asyncpg_url_and_args
 from app.main import create_app
 
 
@@ -139,3 +139,25 @@ async def test_auth_verify_foundation_validates_supabase_jwt(
     verifier = SupabaseJWTVerifier(test_settings)
     claims = verifier.verify_access_token(token)
     assert claims.email == "aanya.shah@yuvexa.com"
+
+
+def test_settings_normalizes_postgres_schemes_and_prepares_supabase_pooler_args() -> None:
+    s1 = Settings(DATABASE_URL="postgresql://postgres:pw@db.internal:5432/prod")
+    assert s1.DATABASE_URL == "postgresql+asyncpg://postgres:pw@db.internal:5432/prod"
+
+    s2 = Settings(DATABASE_URL="postgres://postgres:pw@db.internal:5432/prod")
+    assert s2.DATABASE_URL == "postgresql+asyncpg://postgres:pw@db.internal:5432/prod"
+
+    clean_url, connect_args = prepare_asyncpg_url_and_args(
+        "postgresql+asyncpg://postgres.ref:pw@aws-1-ap-northeast-2.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true"
+    )
+    assert (
+        clean_url
+        == "postgresql+asyncpg://postgres.ref:pw@aws-1-ap-northeast-2.pooler.supabase.com:6543/postgres"
+    )
+    assert connect_args["ssl"] == "require"
+    assert connect_args["statement_cache_size"] == 0
+    assert connect_args["prepared_statement_cache_size"] == 0
+    name_fn = connect_args["prepared_statement_name_func"]
+    assert callable(name_fn)
+    assert name_fn() != name_fn()

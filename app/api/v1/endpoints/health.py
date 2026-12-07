@@ -46,13 +46,16 @@ async def health_ready(
     db: AsyncSession = Depends(get_db_session),
 ) -> ApiResponse[ReadyStatus] | JSONResponse:
     try:
-        await asyncio.wait_for(db.execute(text("SELECT 1")), timeout=2.0)
+        await asyncio.wait_for(db.execute(text("SELECT 1")), timeout=8.0)
         return ok_response(
             ReadyStatus(status="ready", database="connected"),
             request_id=request_id_ctx.get(),
         )
-    except Exception:
-        logger.warning("Readiness check failed: database unavailable")
+    except Exception as exc:
+        logger.warning(
+            "Readiness check failed: database unavailable (%s)",
+            type(exc).__name__,
+        )
         payload = ApiResponse[ReadyStatus](
             success=False,
             data=ReadyStatus(status="unavailable", database="disconnected"),
