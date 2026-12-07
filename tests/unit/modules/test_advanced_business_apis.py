@@ -38,7 +38,7 @@ class _AdvStore(_InMemoryStore):
             auth_uid=self.super_auth,
             code="YUV-100",
             name="Vikram Rao",
-            email="vikram@yuvexa.com",
+            email="vikram@yuvexa.co.in",
             role_code=RoleCode.SUPER_ADMIN,
             dept_id=self.dept_id,
             desig_id=self.desig_id,

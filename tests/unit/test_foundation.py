@@ -114,7 +114,7 @@ async def test_auth_verify_foundation_validates_supabase_jwt(
     token = jwt.encode(
         {
             "sub": "11111111-1111-1111-1111-111111111111",
-            "email": "aanya.shah@yuvexa.com",
+            "email": "aanya.shah@yuvexa.co.in",
             "aud": "authenticated",
             "iss": "https://test-project.supabase.co/auth/v1",
             "exp": int((now + timedelta(minutes=15)).timestamp()),
@@ -138,7 +138,7 @@ async def test_auth_verify_foundation_validates_supabase_jwt(
 
     verifier = SupabaseJWTVerifier(test_settings)
     claims = verifier.verify_access_token(token)
-    assert claims.email == "aanya.shah@yuvexa.com"
+    assert claims.email == "aanya.shah@yuvexa.co.in"
 
 
 def test_settings_normalizes_postgres_schemes_and_prepares_supabase_pooler_args() -> None:

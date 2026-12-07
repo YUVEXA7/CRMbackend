@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     SUPABASE_JWKS_URL: str | None = None
     SUPABASE_SERVICE_ROLE_KEY: str | None = None
     SUPABASE_STORAGE_BUCKET: str = "yuvexa-private-docs"
+    ALLOWED_EMAIL_DOMAIN: str = "yuvexa.co.in"
 
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://localhost:8080"]

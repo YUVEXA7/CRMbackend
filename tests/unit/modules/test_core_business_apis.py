@@ -37,7 +37,7 @@ def _tok(settings: Settings, auth_uid: uuid.UUID) -> str:
     return jwt.encode(
         {
             "sub": str(auth_uid),
-            "email": "user@yuvexa.com",
+            "email": "user@yuvexa.co.in",
             "aud": settings.SUPABASE_JWT_AUDIENCE,
             "iss": settings.expected_jwt_issuer,
             "exp": int((now + timedelta(minutes=15)).timestamp()),
@@ -105,7 +105,7 @@ class _InMemoryStore:
                 auth_uid=self.mgr_auth,
                 code="YUV-101",
                 name="Arjun Mehta",
-                email="arjun@yuvexa.com",
+                email="arjun@yuvexa.co.in",
                 role_code=RoleCode.MANAGER,
                 dept_id=self.dept_id,
                 desig_id=self.desig_id,
@@ -115,7 +115,7 @@ class _InMemoryStore:
                 auth_uid=self.emp_auth,
                 code="YUV-104",
                 name="Aanya Shah",
-                email="aanya@yuvexa.com",
+                email="aanya@yuvexa.co.in",
                 role_code=RoleCode.EMPLOYEE,
                 manager_id=self.mgr_id,
                 dept_id=self.dept_id,
@@ -126,7 +126,7 @@ class _InMemoryStore:
                 auth_uid=self.other_emp_auth,
                 code="YUV-109",
                 name="Other Employee",
-                email="other@yuvexa.com",
+                email="other@yuvexa.co.in",
                 role_code=RoleCode.EMPLOYEE,
                 manager_id=None,
                 dept_id=self.dept_id,
@@ -137,7 +137,7 @@ class _InMemoryStore:
                 auth_uid=self.hr_auth,
                 code="YUV-102",
                 name="Priya Nair",
-                email="priya@yuvexa.com",
+                email="priya@yuvexa.co.in",
                 role_code=RoleCode.HR_ADMIN,
                 dept_id=self.dept_id,
                 desig_id=self.desig_id,
@@ -556,7 +556,7 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
                 json={
                     "employee_code": "YUV-200",
                     "full_name": "Unauthorized",
-                    "work_email": "unauth@yuvexa.com",
+                    "work_email": "unauth@yuvexa.co.in",
                     "phone": "+91 90000 00000",
                     "department_id": str(store.dept_id),
                     "designation_id": str(store.desig_id),
@@ -570,7 +570,7 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
             json={
                 "employee_code": "YUV-200",
                 "full_name": "New Hire",
-                "work_email": "newhire@yuvexa.com",
+                "work_email": "newhire@yuvexa.co.in",
                 "phone": "+91 90000 00000",
                 "department_id": str(store.dept_id),
                 "designation_id": str(store.desig_id),
@@ -578,6 +578,21 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
             },
         )
         assert hr_create.status_code == 201
+        assert (
+            await client.post(
+                "/api/v1/employees",
+                headers=hr_h,
+                json={
+                    "employee_code": "YUV-201",
+                    "full_name": "Invalid Domain",
+                    "work_email": "external@gmail.com",
+                    "phone": "+91 90000 00001",
+                    "department_id": str(store.dept_id),
+                    "designation_id": str(store.desig_id),
+                    "joining_date": "2026-12-01",
+                },
+            )
+        ).status_code == 422
 
         # 3. Attendance: check-in, duplicate, check-out, HR correction
         assert (await client.post("/api/v1/attendance/check-out", headers=emp_h)).status_code == 409

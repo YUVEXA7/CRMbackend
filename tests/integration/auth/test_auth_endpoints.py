@@ -26,7 +26,7 @@ def _build_token(settings: Settings, auth_user_id: uuid.UUID) -> str:
     return jwt.encode(
         {
             "sub": str(auth_user_id),
-            "email": "user@yuvexa.com",
+            "email": "user@yuvexa.co.in",
             "aud": settings.SUPABASE_JWT_AUDIENCE,
             "iss": settings.expected_jwt_issuer,
             "exp": int((now + timedelta(minutes=15)).timestamp()),

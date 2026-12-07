@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt import PyJWKClientConnectionError
 
 from app.core.config import Settings
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import SupabaseJWTVerifier
 
 TEST_SECRET = "test-secret-key-for-unit-tests-only-32bytes"
@@ -28,7 +28,7 @@ def _make_hs256_token(claims_override: dict | None = None, *, secret: str = TEST
     now = datetime.now(UTC)
     payload = {
         "sub": str(uuid.uuid4()),
-        "email": "aanya.shah@yuvexa.com",
+        "email": "aanya.shah@yuvexa.co.in",
         "aud": "authenticated",
         "iss": TEST_ISSUER,
         "exp": int((now + timedelta(minutes=15)).timestamp()),
@@ -44,7 +44,7 @@ def test_valid_hs256_token_succeeds() -> None:
     token = _make_hs256_token({"sub": sub})
     claims = verifier.verify_access_token(token)
     assert str(claims.auth_user_id) == sub
-    assert claims.email == "aanya.shah@yuvexa.com"
+    assert claims.email == "aanya.shah@yuvexa.co.in"
 
 
 def test_invalid_signature_rejected() -> None:
@@ -193,3 +193,11 @@ def test_configured_mode_cannot_be_switched_by_untrusted_header() -> None:
     hs_token = _make_hs256_token()
     with pytest.raises(UnauthorizedError):
         jwks_verifier.verify_access_token(hs_token)
+
+
+def test_non_yuvexa_co_in_email_rejected() -> None:
+    verifier = SupabaseJWTVerifier(_settings())
+    with pytest.raises(ForbiddenError):
+        verifier.verify_access_token(_make_hs256_token({"email": "user@gmail.com"}))
+    with pytest.raises(ForbiddenError):
+        verifier.verify_access_token(_make_hs256_token({"email": "aanya@yuvexa.com"}))

@@ -1,7 +1,9 @@
 import uuid
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.core.config import get_settings
 
 
 class DepartmentOut(BaseModel):
@@ -63,6 +65,14 @@ class EmployeeCreateIn(BaseModel):
     joining_date: date
     employment_type: str = "Full-Time"
     office_location: str = "YUVEXA Bengaluru HQ"
+
+    @field_validator("work_email")
+    @classmethod
+    def validate_work_email_domain(cls, value: EmailStr) -> EmailStr:
+        domain = get_settings().ALLOWED_EMAIL_DOMAIN.strip().lower()
+        if domain and not str(value).strip().lower().endswith(f"@{domain}"):
+            raise ValueError(f"Work email must end with @{domain}")
+        return value
 
 
 class EmployeeAdminUpdateIn(BaseModel):

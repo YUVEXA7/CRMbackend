@@ -38,8 +38,12 @@ def get_verified_token_claims(
 
 def get_identity_service(
     db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> IdentityService:
-    return IdentityService(SQLAlchemyIdentityRepository(db))
+    return IdentityService(
+        SQLAlchemyIdentityRepository(db),
+        allowed_email_domain=settings.ALLOWED_EMAIL_DOMAIN,
+    )
 
 
 async def get_current_user(

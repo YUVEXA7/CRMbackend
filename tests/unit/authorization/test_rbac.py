@@ -17,7 +17,7 @@ from app.modules.identity.service import IdentityService
 def _claims(auth_user_id: uuid.UUID) -> SupabaseTokenClaims:
     return SupabaseTokenClaims(
         auth_user_id=auth_user_id,
-        email="user@yuvexa.com",
+        email="user@yuvexa.co.in",
         audience="authenticated",
         issuer="https://test-project.supabase.co/auth/v1",
         expires_at=9999999999,
@@ -32,7 +32,7 @@ def _fake_employee(*, auth_user_id: uuid.UUID, role_code: str, status: str = "Ac
         auth_user_id=auth_user_id,
         employee_code="YUV-104",
         full_name="Aanya Shah",
-        work_email="aanya.shah@yuvexa.com",
+        work_email="aanya.shah@yuvexa.co.in",
         department=SimpleNamespace(name="Product Design"),
         designation=SimpleNamespace(title="Senior Product Designer"),
         reporting_manager_id=None,

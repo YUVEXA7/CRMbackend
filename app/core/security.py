@@ -6,7 +6,7 @@ import jwt
 from jwt import InvalidTokenError, PyJWKClient, PyJWKClientError
 
 from app.core.config import Settings
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 
 ALLOWED_ASYMMETRIC_ALGS = ("ES256", "RS256")
 ALLOWED_SYMMETRIC_ALGS = ("HS256",)
@@ -87,9 +87,20 @@ class SupabaseJWTVerifier:
         except ValueError as exc:
             raise UnauthorizedError("Invalid token subject format.") from exc
 
+        email = payload.get("email") if isinstance(payload.get("email"), str) else None
+        allowed_domain = self._settings.ALLOWED_EMAIL_DOMAIN.strip().lower()
+        if (
+            email is not None
+            and allowed_domain
+            and not email.strip().lower().endswith(f"@{allowed_domain}")
+        ):
+            raise ForbiddenError(
+                f"Only @{self._settings.ALLOWED_EMAIL_DOMAIN} user emails are permitted."
+            )
+
         return SupabaseTokenClaims(
             auth_user_id=auth_user_id,
-            email=payload.get("email") if isinstance(payload.get("email"), str) else None,
+            email=email,
             audience=str(payload.get("aud")),
             issuer=str(payload.get("iss")),
             expires_at=int(payload["exp"]),

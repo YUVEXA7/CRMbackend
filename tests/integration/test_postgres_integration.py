@@ -173,7 +173,7 @@ async def test_rbac_seeder_idempotency_and_four_role_db_resolution(
                         auth_user_id=uid,
                         employee_code=f"YUV-T{idx:03d}",
                         full_name=f"Test {role_code.value}",
-                        work_email=f"test.{role_code.value}@yuvexa.com",
+                        work_email=f"test.{role_code.value}@yuvexa.co.in",
                         phone="+91 90000 00000",
                         department_id=dept.id,
                         designation_id=desig.id,
@@ -189,7 +189,7 @@ async def test_rbac_seeder_idempotency_and_four_role_db_resolution(
                     auth_user_id=inactive_uid,
                     employee_code="YUV-T999",
                     full_name="Inactive User",
-                    work_email="inactive@yuvexa.com",
+                    work_email="inactive@yuvexa.co.in",
                     phone="+91 90000 00009",
                     department_id=dept.id,
                     designation_id=desig.id,
@@ -206,7 +206,7 @@ async def test_rbac_seeder_idempotency_and_four_role_db_resolution(
                     auth_user_id=auth_ids[RoleCode.EMPLOYEE],
                     employee_code="YUV-TDUP",
                     full_name="Duplicate Mapping",
-                    work_email="dup@yuvexa.com",
+                    work_email="dup@yuvexa.co.in",
                     phone="+91 90000 00099",
                     department_id=dept.id,
                     designation_id=desig.id,
@@ -224,7 +224,7 @@ async def test_rbac_seeder_idempotency_and_four_role_db_resolution(
                 ctx = await identity_svc.resolve_authenticated_employee(
                     SupabaseTokenClaims(
                         auth_user_id=uid,
-                        email=f"test.{role_code.value}@yuvexa.com",
+                        email=f"test.{role_code.value}@yuvexa.co.in",
                         audience="authenticated",
                         issuer="https://test-project.supabase.co/auth/v1",
                         expires_at=9999999999,
@@ -240,7 +240,7 @@ async def test_rbac_seeder_idempotency_and_four_role_db_resolution(
                 await identity_svc.resolve_authenticated_employee(
                     SupabaseTokenClaims(
                         auth_user_id=inactive_uid,
-                        email="inactive@yuvexa.com",
+                        email="inactive@yuvexa.co.in",
                         audience="authenticated",
                         issuer="https://test-project.supabase.co/auth/v1",
                         expires_at=9999999999,
@@ -252,7 +252,7 @@ async def test_rbac_seeder_idempotency_and_four_role_db_resolution(
                 await identity_svc.resolve_authenticated_employee(
                     SupabaseTokenClaims(
                         auth_user_id=uuid.uuid4(),
-                        email="missing@yuvexa.com",
+                        email="missing@yuvexa.co.in",
                         audience="authenticated",
                         issuer="https://test-project.supabase.co/auth/v1",
                         expires_at=9999999999,
