@@ -32,6 +32,7 @@ class EmployeeRepository(Protocol):
     async def update(self, employee: Employee) -> Employee: ...
     async def list_departments(self) -> list[Department]: ...
     async def list_designations(self) -> list[Designation]: ...
+    async def list_roles(self) -> list[Role]: ...
     async def add_audit_log(self, log: AuditLog) -> None: ...
 
 
@@ -141,6 +142,10 @@ class SQLAlchemyEmployeeRepository:
         stmt = (
             select(Designation).where(Designation.is_active.is_(True)).order_by(Designation.title)
         )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_roles(self) -> list[Role]:
+        stmt = select(Role).options(selectinload(Role.permissions)).order_by(Role.code)
         return list((await self._session.execute(stmt)).scalars().all())
 
     async def add_audit_log(self, log: AuditLog) -> None:

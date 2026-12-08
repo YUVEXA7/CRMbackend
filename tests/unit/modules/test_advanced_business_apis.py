@@ -13,6 +13,8 @@ from app.modules.announcements.service import AnnouncementService
 from app.modules.authorization.permissions import RoleCode
 from app.modules.documents.router import get_document_service
 from app.modules.documents.service import DocumentService
+from app.modules.employees.router import get_employee_service
+from app.modules.employees.service import EmployeeService
 from app.modules.identity.service import IdentityService
 from app.modules.notifications.router import get_notification_service
 from app.modules.notifications.service import NotificationService
@@ -22,6 +24,7 @@ from app.modules.performance.router import get_performance_service
 from app.modules.performance.service import PerformanceService
 from tests.unit.modules.test_core_business_apis import (
     _emp_obj,
+    _EmployeeRepo,
     _IdentityRepo,
     _InMemoryStore,
     _tok,
@@ -403,6 +406,7 @@ async def test_advanced_business_apis_security_and_workflows(test_settings: Sett
     )
     app.dependency_overrides[get_notification_service] = lambda: NotificationService(notif_repo)
     app.dependency_overrides[get_performance_service] = lambda: PerformanceService(_PerfRepo(store))
+    app.dependency_overrides[get_employee_service] = lambda: EmployeeService(_EmployeeRepo(store))
 
     emp_h = {"Authorization": f"Bearer {_tok(test_settings, store.emp_auth)}"}
     other_h = {"Authorization": f"Bearer {_tok(test_settings, store.other_emp_auth)}"}
@@ -612,3 +616,31 @@ async def test_advanced_business_apis_security_and_workflows(test_settings: Sett
         )
         assert fin.status_code == 200
         assert fin.json()["data"]["stage"] == "Completed"
+
+        # 6. Admin Roles Listing & Role Assignment
+        roles_resp = await client.get("/api/v1/roles", headers=hr_h)
+        assert roles_resp.status_code == 200
+        assert any(r["code"] == "super_admin" for r in roles_resp.json()["data"])
+        # HR Admin cannot change roles -> 403; Super Admin can promote employee -> manager
+        assert (
+            await client.patch(
+                f"/api/v1/employees/{store.emp_id}/role",
+                headers=hr_h,
+                json={"role_code": "manager"},
+            )
+        ).status_code == 403
+        promoted = await client.patch(
+            f"/api/v1/employees/{store.emp_id}/role",
+            headers=super_h,
+            json={"role_code": "manager"},
+        )
+        assert promoted.status_code == 200
+        assert promoted.json()["data"]["role"] == "manager"
+        # Super Admin cannot self-demote
+        assert (
+            await client.patch(
+                f"/api/v1/employees/{store.super_id}/role",
+                headers=super_h,
+                json={"role_code": "employee"},
+            )
+        ).status_code == 409

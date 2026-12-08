@@ -14,6 +14,8 @@ from app.modules.employees.schemas import (
     EmployeeDetailOut,
     EmployeeDirectoryOut,
     ReportingInfoOut,
+    RoleAssignIn,
+    RoleOut,
     SelfProfileUpdateIn,
 )
 
@@ -256,3 +258,48 @@ class EmployeeService:
     async def list_designations(self) -> list[DesignationOut]:
         desigs = await self._repo.list_designations()
         return [DesignationOut(id=d.id, title=d.title) for d in desigs]
+
+    async def list_roles(self) -> list[RoleOut]:
+        roles = await self._repo.list_roles()
+        return [
+            RoleOut(
+                code=r.code,
+                label=r.label,
+                description=r.description,
+                permissions=sorted(p.code for p in getattr(r, "permissions", [])),
+            )
+            for r in roles
+        ]
+
+    async def assign_role(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        employee_id: uuid.UUID,
+        payload: RoleAssignIn,
+    ) -> EmployeeDetailOut:
+        if actor.role_code != RoleCode.SUPER_ADMIN:
+            raise ForbiddenError("Only Super Admin can change employee role assignments.")
+        emp = await self._repo.get_by_id(employee_id)
+        if emp is None:
+            raise NotFoundError("Employee not found.")
+        if actor.employee_id == employee_id and payload.role_code != RoleCode.SUPER_ADMIN.value:
+            raise ConflictError("Super Admin cannot demote their own active role.")
+
+        role = await self._repo.get_role_by_code(payload.role_code)
+        if role is None:
+            raise AppError(code="INVALID_ROLE", message="Unknown role code.", status_code=422)
+
+        previous_role = emp.role.code if emp.role else None
+        emp.role_id = role.id
+        emp.role = role
+        updated = await self._repo.update(emp)
+        await self._repo.add_audit_log(
+            AuditLog(
+                actor_employee_id=actor.employee_id,
+                action="EMPLOYEE_ROLE_CHANGED",
+                entity_type="employee",
+                entity_id=emp.id,
+                metadata_json={"previous_role": previous_role, "new_role": role.code},
+            )
+        )
+        return _to_detail(updated)

@@ -17,6 +17,19 @@ class DesignationOut(BaseModel):
     title: str
 
 
+class RoleOut(BaseModel):
+    code: str
+    label: str
+    description: str
+    permissions: list[str]
+
+
+class RoleAssignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role_code: str = Field(pattern="^(employee|manager|hr_admin|super_admin)$")
+
+
 class EmployeeDirectoryOut(BaseModel):
     id: uuid.UUID
     employee_code: str

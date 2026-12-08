@@ -235,6 +235,22 @@ class _EmployeeRepo:
     async def list_designations(self):
         return [SimpleNamespace(id=self.s.desig_id, title="Engineer")]
 
+    async def list_roles(self):
+        return [
+            SimpleNamespace(
+                code="employee",
+                label="Employee",
+                description="Standard employee",
+                permissions=[SimpleNamespace(code="dashboard:read")],
+            ),
+            SimpleNamespace(
+                code="super_admin",
+                label="Super Admin",
+                description="Organization admin",
+                permissions=[SimpleNamespace(code="dashboard:read")],
+            ),
+        ]
+
     async def add_audit_log(self, log):
         self.s.audit_logs.append(log)
 

@@ -22,6 +22,8 @@ from app.modules.employees.schemas import (
     EmployeeDetailOut,
     EmployeeDirectoryOut,
     ReportingInfoOut,
+    RoleAssignIn,
+    RoleOut,
     SelfProfileUpdateIn,
 )
 from app.modules.employees.service import EmployeeService
@@ -48,6 +50,16 @@ async def list_designations(
     svc: EmployeeService = Depends(get_employee_service),
 ) -> ApiResponse[list[DesignationOut]]:
     return ok_response(await svc.list_designations(), request_id=request_id_ctx.get())
+
+
+@router.get("/roles", response_model=ApiResponse[list[RoleOut]])
+async def list_roles(
+    _: AuthenticatedEmployeeContext = Depends(
+        require_roles(RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+    ),
+    svc: EmployeeService = Depends(get_employee_service),
+) -> ApiResponse[list[RoleOut]]:
+    return ok_response(await svc.list_roles(), request_id=request_id_ctx.get())
 
 
 @router.get("/employees", response_model=ApiResponse[list[EmployeeDirectoryOut]])
@@ -178,5 +190,18 @@ async def get_team(
 ) -> ApiResponse[list[EmployeeDirectoryOut]]:
     return ok_response(
         await svc.get_team(actor, employee_id),
+        request_id=request_id_ctx.get(),
+    )
+
+
+@router.patch("/employees/{employee_id}/role", response_model=ApiResponse[EmployeeDetailOut])
+async def assign_employee_role(
+    employee_id: uuid.UUID,
+    payload: RoleAssignIn,
+    actor: AuthenticatedEmployeeContext = Depends(require_roles(RoleCode.SUPER_ADMIN)),
+    svc: EmployeeService = Depends(get_employee_service),
+) -> ApiResponse[EmployeeDetailOut]:
+    return ok_response(
+        await svc.assign_role(actor, employee_id, payload),
         request_id=request_id_ctx.get(),
     )
