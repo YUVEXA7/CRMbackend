@@ -73,10 +73,12 @@ class Settings(BaseSettings):
                 raise ValueError("Wildcard CORS origins are forbidden in production")
             if "localhost" in self.DATABASE_URL or "127.0.0.1" in self.DATABASE_URL:
                 raise ValueError("Production DATABASE_URL cannot point to localhost")
-            if not self.SUPABASE_JWT_SECRET and not self.SUPABASE_JWKS_URL:
-                raise ValueError("Production requires SUPABASE_JWT_SECRET or SUPABASE_JWKS_URL")
-            if "example.supabase.co" in self.SUPABASE_URL:
-                raise ValueError("Production requires a valid SUPABASE_URL")
+            if "example.supabase.co" in self.SUPABASE_URL or not self.SUPABASE_URL.startswith(
+                "https://"
+            ):
+                raise ValueError("Production requires a valid https:// SUPABASE_URL")
+            if not self.effective_jwks_url.startswith("https://") and not self.SUPABASE_JWT_SECRET:
+                raise ValueError("Production requires SUPABASE_JWT_SECRET or valid HTTPS JWKS URL")
         return self
 
     @property

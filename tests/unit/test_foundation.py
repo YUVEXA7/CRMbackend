@@ -35,6 +35,13 @@ def test_settings_validation_rejects_unsafe_production_config() -> None:
             SUPABASE_URL="https://valid.supabase.co",
         )
 
+    prod_jwks = Settings(
+        APP_ENV="production",
+        DATABASE_URL="postgresql+asyncpg://postgres:pw@db.internal:5432/prod",
+        SUPABASE_URL="https://valid.supabase.co",
+    )
+    assert prod_jwks.effective_jwks_url == "https://valid.supabase.co/auth/v1/.well-known/jwks.json"
+
 
 async def test_health_live_returns_standard_envelope_and_correlation_id(
     async_client: AsyncClient,
