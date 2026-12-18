@@ -22,6 +22,7 @@ class OtpAuthorizeOut(BaseModel):
     full_name: str
     purpose: Literal["activation", "recovery"]
     supabase_user_provisioned: bool = False
+    email_sent: bool = False
 
 
 class TokenVerificationPreview(BaseModel):

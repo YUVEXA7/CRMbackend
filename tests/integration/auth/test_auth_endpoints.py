@@ -1,6 +1,8 @@
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import jwt
 from fastapi import APIRouter, Depends
 from httpx import ASGITransport, AsyncClient
@@ -11,8 +13,9 @@ from app.core.dependencies import (
     require_permissions,
     require_roles,
 )
+from app.integrations.resend_email import ResendEmailClient
 from app.main import create_app
-from app.modules.auth.router import get_auth_admin_client
+from app.modules.auth.router import get_auth_admin_client, get_email_client
 from app.modules.authorization.permissions import (
     ROLE_PERMISSION_MATRIX,
     PermissionCode,
@@ -217,3 +220,107 @@ async def test_otp_authorize_requires_active_provisioned_yuvexa_employee(
         assert recovery.json()["data"]["purpose"] == "recovery"
         assert recovery.json()["data"]["supabase_user_provisioned"] is False
         assert ensured_emails == ["active.user@yuvexa.co.in"]
+
+
+async def test_otp_authorize_dispatches_via_resend_when_configured(
+    test_settings: Settings,
+) -> None:
+    emp = _fake_employee(
+        auth_user_id=uuid.uuid4(),
+        role_code=RoleCode.EMPLOYEE.value,
+        status="Active",
+    )
+    emp.work_email = "aanya@yuvexa.co.in"
+    emp.full_name = "Aanya Shah"
+
+    class _Repo:
+        async def get_employee_by_auth_user_id(self, uid: uuid.UUID):
+            return None
+
+        async def get_employee_by_work_email(self, work_email: str):
+            return emp if work_email.strip().lower() == emp.work_email else None
+
+    link_calls: list[tuple[str, str]] = []
+
+    class _AuthAdminStub:
+        is_configured = True
+
+        async def ensure_user_exists(self, email: str) -> bool:
+            return True
+
+        async def generate_email_otp(self, *, email: str, link_type: str) -> str | None:
+            link_calls.append((email, link_type))
+            return "482910"
+
+    sent_payloads: list[dict] = []
+    next_status = 200
+
+    def _resend_handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://api.resend.com/emails"
+        assert request.headers["Authorization"] == "Bearer re_test_key_123"
+        sent_payloads.append(json.loads(request.content.decode("utf-8")))
+        if next_status >= 400:
+            return httpx.Response(next_status, json={"message": "Forbidden"})
+        return httpx.Response(200, json={"id": "email_123"})
+
+    resend_settings = test_settings.model_copy(
+        update={
+            "RESEND_API_KEY": "re_test_key_123",
+            "RESEND_FROM_EMAIL": "YUVEXA Workspace <no-reply@yuvexa.co.in>",
+        }
+    )
+    email_client = ResendEmailClient(
+        resend_settings,
+        transport=httpx.MockTransport(_resend_handler),
+    )
+
+    app = create_app(resend_settings)
+    app.dependency_overrides[get_identity_service] = lambda: IdentityService(_Repo())
+    app.dependency_overrides[get_auth_admin_client] = lambda: _AuthAdminStub()
+    app.dependency_overrides[get_email_client] = lambda: email_client
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        act = await client.post(
+            "/api/v1/auth/otp/authorize",
+            json={"work_email": "aanya@yuvexa.co.in", "purpose": "activation"},
+        )
+        assert act.status_code == 200
+        assert act.json()["data"]["email_sent"] is True
+
+        rec = await client.post(
+            "/api/v1/auth/otp/authorize",
+            json={"work_email": "aanya@yuvexa.co.in", "purpose": "recovery"},
+        )
+        assert rec.status_code == 200
+        assert rec.json()["data"]["email_sent"] is True
+
+        assert link_calls == [
+            ("aanya@yuvexa.co.in", "magiclink"),
+            ("aanya@yuvexa.co.in", "recovery"),
+        ]
+        assert len(sent_payloads) == 2
+        assert sent_payloads[0]["to"] == ["aanya@yuvexa.co.in"]
+        assert "YUVEXA Account Activation OTP" in sent_payloads[0]["subject"]
+        assert "482910" in sent_payloads[0]["html"]
+        assert "YUVEXA Password Reset OTP" in sent_payloads[1]["subject"]
+        assert "482910" in sent_payloads[1]["text"]
+
+        welcome_ok = await email_client.send_welcome_email(
+            to_email="aanya@yuvexa.co.in",
+            full_name="Aanya Shah",
+            employee_code="YUV-104",
+            department="Product Design",
+            designation="Senior Product Designer",
+        )
+        assert welcome_ok is True
+        assert "Welcome to YUVEXA" in sent_payloads[2]["subject"]
+
+        next_status = 403
+        failed = await client.post(
+            "/api/v1/auth/otp/authorize",
+            json={"work_email": "aanya@yuvexa.co.in", "purpose": "activation"},
+        )
+        assert failed.status_code == 502
+        assert failed.json()["error"]["code"] == "EMAIL_DELIVERY_FAILED"

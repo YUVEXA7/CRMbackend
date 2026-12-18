@@ -1,7 +1,9 @@
+import logging
 import uuid
 from datetime import UTC, datetime
 
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
+from app.integrations.resend_email import EmailClient
 from app.models.business import AuditLog
 from app.models.identity import Employee
 from app.modules.authorization.permissions import RoleCode
@@ -69,8 +71,14 @@ def _to_detail(
 
 
 class EmployeeService:
-    def __init__(self, repo: EmployeeRepository) -> None:
+    def __init__(
+        self,
+        repo: EmployeeRepository,
+        email_client: EmailClient | None = None,
+    ) -> None:
         self._repo = repo
+        self._email_client = email_client
+        self._logger = logging.getLogger(__name__)
 
     async def _resolve_manager_names(self, employees: list[Employee]) -> dict[uuid.UUID, str]:
         manager_ids = {e.reporting_manager_id for e in employees if e.reporting_manager_id}
@@ -224,6 +232,26 @@ class EmployeeService:
                 metadata_json={"employee_code": created.employee_code, "role": role.code},
             )
         )
+        if self._email_client and self._email_client.is_configured:
+            try:
+                sent = await self._email_client.send_welcome_email(
+                    to_email=created.work_email,
+                    full_name=created.full_name,
+                    employee_code=created.employee_code,
+                    department=created.department.name if created.department else "YUVEXA",
+                    designation=created.designation.title if created.designation else "Team Member",
+                )
+                if not sent:
+                    self._logger.warning(
+                        "Welcome email was not accepted by Resend for employee %s",
+                        created.employee_code,
+                    )
+            except Exception as exc:  # pragma: no cover - defensive best-effort mail hook
+                self._logger.warning(
+                    "Welcome email delivery failed for employee %s (%s)",
+                    created.employee_code,
+                    type(exc).__name__,
+                )
         return await self._detail_with_manager(created)
 
     async def update_employee(

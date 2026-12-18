@@ -1,5 +1,5 @@
 import logging
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 
@@ -13,6 +13,13 @@ class AuthAdminClient(Protocol):
     def is_configured(self) -> bool: ...
 
     async def ensure_user_exists(self, email: str) -> bool: ...
+
+    async def generate_email_otp(
+        self,
+        *,
+        email: str,
+        link_type: Literal["magiclink", "recovery"],
+    ) -> str | None: ...
 
 
 class SupabaseAuthAdminClient:
@@ -53,3 +60,38 @@ class SupabaseAuthAdminClient:
             resp.status_code,
         )
         return False
+
+    async def generate_email_otp(
+        self,
+        *,
+        email: str,
+        link_type: Literal["magiclink", "recovery"],
+    ) -> str | None:
+        """Generate a Supabase OTP without Supabase sending an email."""
+        if not self.is_configured:
+            return None
+
+        url = f"{self._base_url}/auth/v1/admin/generate_link"
+        headers = {
+            "Authorization": f"Bearer {self._service_key}",
+            "apikey": self._service_key,
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "type": link_type,
+            "email": email.strip().lower(),
+        }
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(url, headers=headers, json=payload)
+        except httpx.HTTPError as exc:
+            logger.warning("Supabase generate_link failed (%s)", type(exc).__name__)
+            return None
+
+        if resp.status_code not in (200, 201):
+            logger.warning("Supabase generate_link returned status %s", resp.status_code)
+            return None
+
+        data = resp.json()
+        otp = data.get("email_otp") or (data.get("properties") or {}).get("email_otp")
+        return str(otp) if otp else None

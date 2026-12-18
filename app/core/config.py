@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     SUPABASE_STORAGE_BUCKET: str = "yuvexa-private-docs"
     ALLOWED_EMAIL_DOMAIN: str = "yuvexa.co.in"
 
+    # Transactional Email (Resend)
+    RESEND_API_KEY: str | None = None
+    RESEND_FROM_EMAIL: str = "YUVEXA Workspace <no-reply@yuvexa.co.in>"
+    RESEND_API_BASE_URL: str = "https://api.resend.com"
+
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://localhost:8080"]
     )

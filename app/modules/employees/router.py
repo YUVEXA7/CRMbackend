@@ -4,13 +4,16 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.core.dependencies import (
+    get_app_settings,
     require_authenticated_user,
     require_permissions,
     require_roles,
 )
 from app.core.logging import request_id_ctx
 from app.db.session import get_db_session
+from app.integrations.resend_email import ResendEmailClient
 from app.modules.authorization.permissions import PermissionCode, RoleCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.employees.repository import SQLAlchemyEmployeeRepository
@@ -32,8 +35,14 @@ from app.schemas.common import ApiResponse, PaginationMeta, ok_response
 router = APIRouter(tags=["Employees"])
 
 
-def get_employee_service(db: AsyncSession = Depends(get_db_session)) -> EmployeeService:
-    return EmployeeService(SQLAlchemyEmployeeRepository(db))
+def get_employee_service(
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> EmployeeService:
+    return EmployeeService(
+        SQLAlchemyEmployeeRepository(db),
+        email_client=ResendEmailClient(settings),
+    )
 
 
 @router.get("/departments", response_model=ApiResponse[list[DepartmentOut]])
