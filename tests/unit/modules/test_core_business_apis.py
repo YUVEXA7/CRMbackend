@@ -557,6 +557,20 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
         )
         assert me_upd.status_code == 200
         assert (
+            await client.patch(
+                "/api/v1/employees/me",
+                headers=emp_h,
+                json={"phone": "abcdefghij"},
+            )
+        ).status_code == 422
+        assert (
+            await client.patch(
+                "/api/v1/employees/me",
+                headers=emp_h,
+                json={"phone": "123456"},
+            )
+        ).status_code == 422
+        assert (
             await client.patch("/api/v1/employees/me", headers=emp_h, json={"role": "super_admin"})
         ).status_code == 422
         assert (

@@ -1,9 +1,22 @@
+import re
 import uuid
 from datetime import date
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.config import get_settings
+
+_PHONE_ALLOWED_RE = re.compile(r"^\+?[\d\s\-()]+$")
+
+
+def _validate_phone_number(value: str) -> str:
+    cleaned = value.strip()
+    if not _PHONE_ALLOWED_RE.match(cleaned):
+        raise ValueError("Phone number can only contain digits, +, spaces, -, and ()")
+    digits = re.sub(r"\D", "", cleaned)
+    if len(digits) < 10 or len(digits) > 15:
+        raise ValueError("Phone number must contain between 10 and 15 digits")
+    return cleaned
 
 
 class DepartmentOut(BaseModel):
@@ -63,6 +76,13 @@ class SelfProfileUpdateIn(BaseModel):
     address: str | None = Field(default=None, max_length=500)
     emergency_contact: str | None = Field(default=None, max_length=255)
 
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _validate_phone_number(value)
+
 
 class EmployeeCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -86,6 +106,11 @@ class EmployeeCreateIn(BaseModel):
         if domain and not str(value).strip().lower().endswith(f"@{domain}"):
             raise ValueError(f"Work email must end with @{domain}")
         return value
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        return _validate_phone_number(value)
 
 
 class EmployeeAdminUpdateIn(BaseModel):
