@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     RESEND_API_KEY: str | None = None
     RESEND_FROM_EMAIL: str = "YUVEXA Workspace <no-reply@yuvexa.co.in>"
     RESEND_API_BASE_URL: str = "https://api.resend.com"
+    BRAND_LOGO_URL: str = "https://api.yuvexa.co.in/static/yuvexa-logo.png"
 
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://localhost:8080"]

@@ -303,6 +303,7 @@ async def test_otp_authorize_dispatches_via_resend_when_configured(
         assert len(sent_payloads) == 2
         assert sent_payloads[0]["to"] == ["aanya@yuvexa.co.in"]
         assert "YUVEXA Account Activation OTP" in sent_payloads[0]["subject"]
+        assert "https://api.yuvexa.co.in/static/yuvexa-logo.png" in sent_payloads[0]["html"]
         assert "482910" in sent_payloads[0]["html"]
         assert "YUVEXA Password Reset OTP" in sent_payloads[1]["subject"]
         assert "482910" in sent_payloads[1]["text"]

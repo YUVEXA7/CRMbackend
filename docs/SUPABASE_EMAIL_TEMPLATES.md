@@ -1,7 +1,7 @@
 # YUVEXA — Supabase Auth Email Templates (Copy-Paste Reference)
 
 Paste these into **Supabase Dashboard → Authentication → Emails → Templates**.
-Every template uses YUVEXA's brand colors (`#F6F1E7` Cream, `#211812` Espresso, `#D95532` Terracotta) and works with table-based inline CSS across Gmail, Outlook, and Apple Mail without external image dependencies.
+Every template embeds the official circular YUVEXA logo (`https://api.yuvexa.co.in/static/yuvexa-logo.png`), uses YUVEXA's brand colors (`#F6F1E7` Cream, `#211812` Espresso, `#D95532` Terracotta), and uses table-based inline CSS for Gmail, Outlook, and Apple Mail.
 
 ---
 
@@ -17,9 +17,18 @@ Used when an employee taps **Have an HR Invitation? Accept Invite** (`signInWith
     <td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;border-radius:16px;overflow:hidden;">
         <tr>
-          <td style="background-color:#211812;padding:20px 28px;">
-            <span style="display:inline-block;background-color:#D95532;color:#FFFFFF;font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;border-radius:8px;">YUVEXA</span>
-            <span style="color:#F6F1E7;font-size:13px;margin-left:10px;">Employee Workspace</span>
+          <td style="background-color:#211812;padding:18px 28px;">
+            <table role="presentation" cellspacing="0" cellpadding="0">
+              <tr>
+                <td width="44" style="vertical-align:middle;">
+                  <img src="https://api.yuvexa.co.in/static/yuvexa-logo.png" width="36" height="36" alt="YUVEXA" style="display:block;width:36px;height:36px;border-radius:50%;border:0;">
+                </td>
+                <td style="vertical-align:middle;">
+                  <div style="color:#F6F1E7;font-size:15px;font-weight:800;letter-spacing:1.4px;">YUVEXA</div>
+                  <div style="color:#B7ABA0;font-size:12px;">Employee Workspace</div>
+                </td>
+              </tr>
+            </table>
           </td>
         </tr>
         <tr>
@@ -62,9 +71,18 @@ Used when an employee taps **Forgot password?** (`resetPasswordForEmail`).
     <td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;border-radius:16px;overflow:hidden;">
         <tr>
-          <td style="background-color:#211812;padding:20px 28px;">
-            <span style="display:inline-block;background-color:#D95532;color:#FFFFFF;font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;border-radius:8px;">YUVEXA</span>
-            <span style="color:#F6F1E7;font-size:13px;margin-left:10px;">Employee Workspace</span>
+          <td style="background-color:#211812;padding:18px 28px;">
+            <table role="presentation" cellspacing="0" cellpadding="0">
+              <tr>
+                <td width="44" style="vertical-align:middle;">
+                  <img src="https://api.yuvexa.co.in/static/yuvexa-logo.png" width="36" height="36" alt="YUVEXA" style="display:block;width:36px;height:36px;border-radius:50%;border:0;">
+                </td>
+                <td style="vertical-align:middle;">
+                  <div style="color:#F6F1E7;font-size:15px;font-weight:800;letter-spacing:1.4px;">YUVEXA</div>
+                  <div style="color:#B7ABA0;font-size:12px;">Employee Workspace</div>
+                </td>
+              </tr>
+            </table>
           </td>
         </tr>
         <tr>
@@ -95,48 +113,7 @@ Used when an employee taps **Forgot password?** (`resetPasswordForEmail`).
 
 ---
 
-## 3. Confirm Signup
-
-- **Subject:** `Confirm your YUVEXA workspace signup`
-
-```html
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F6F1E7;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <tr>
-    <td align="center">
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;border-radius:16px;overflow:hidden;">
-        <tr>
-          <td style="background-color:#211812;padding:20px 28px;">
-            <span style="display:inline-block;background-color:#D95532;color:#FFFFFF;font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;border-radius:8px;">YUVEXA</span>
-            <span style="color:#F6F1E7;font-size:13px;margin-left:10px;">Employee Workspace</span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:28px;color:#211812;">
-            <h2 style="margin:0 0 10px;font-size:20px;color:#211812;">Confirm your signup</h2>
-            <p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#3A2B22;">
-              Use the verification code below in the <strong>YUVEXA mobile app</strong> to confirm <strong>{{ .Email }}</strong>:
-            </p>
-            <div style="margin:24px 0;padding:18px;background-color:#FFFFFF;border:1px solid #E7DED2;border-radius:12px;text-align:center;">
-              <div style="font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:#81776F;margin-bottom:6px;">Confirmation OTP</div>
-              <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#D95532;">{{ .Token }}</div>
-            </div>
-            <p style="margin:0 0 18px;text-align:center;">
-              <a href="{{ .ConfirmationURL }}" style="display:inline-block;background-color:#D95532;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:10px;">Confirm Email</a>
-            </p>
-            <p style="margin:0;font-size:13px;line-height:1.5;color:#81776F;">
-              If you did not create a YUVEXA account, ignore this email.
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>
-</table>
-```
-
----
-
-## 4. Invite User
+## 3. Invite User
 
 - **Subject:** `You have been invited to YUVEXA Workspace`
 
@@ -146,9 +123,18 @@ Used when an employee taps **Forgot password?** (`resetPasswordForEmail`).
     <td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;border-radius:16px;overflow:hidden;">
         <tr>
-          <td style="background-color:#211812;padding:20px 28px;">
-            <span style="display:inline-block;background-color:#D95532;color:#FFFFFF;font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;border-radius:8px;">YUVEXA</span>
-            <span style="color:#F6F1E7;font-size:13px;margin-left:10px;">Employee Workspace</span>
+          <td style="background-color:#211812;padding:18px 28px;">
+            <table role="presentation" cellspacing="0" cellpadding="0">
+              <tr>
+                <td width="44" style="vertical-align:middle;">
+                  <img src="https://api.yuvexa.co.in/static/yuvexa-logo.png" width="36" height="36" alt="YUVEXA" style="display:block;width:36px;height:36px;border-radius:50%;border:0;">
+                </td>
+                <td style="vertical-align:middle;">
+                  <div style="color:#F6F1E7;font-size:15px;font-weight:800;letter-spacing:1.4px;">YUVEXA</div>
+                  <div style="color:#B7ABA0;font-size:12px;">Employee Workspace</div>
+                </td>
+              </tr>
+            </table>
           </td>
         </tr>
         <tr>
@@ -174,6 +160,53 @@ Used when an employee taps **Forgot password?** (`resetPasswordForEmail`).
 
 ---
 
+## 4. Confirm Signup
+
+- **Subject:** `Confirm your YUVEXA workspace signup`
+
+```html
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F6F1E7;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <tr>
+    <td align="center">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;border-radius:16px;overflow:hidden;">
+        <tr>
+          <td style="background-color:#211812;padding:18px 28px;">
+            <table role="presentation" cellspacing="0" cellpadding="0">
+              <tr>
+                <td width="44" style="vertical-align:middle;">
+                  <img src="https://api.yuvexa.co.in/static/yuvexa-logo.png" width="36" height="36" alt="YUVEXA" style="display:block;width:36px;height:36px;border-radius:50%;border:0;">
+                </td>
+                <td style="vertical-align:middle;">
+                  <div style="color:#F6F1E7;font-size:15px;font-weight:800;letter-spacing:1.4px;">YUVEXA</div>
+                  <div style="color:#B7ABA0;font-size:12px;">Employee Workspace</div>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:28px;color:#211812;">
+            <h2 style="margin:0 0 10px;font-size:20px;color:#211812;">Confirm your signup</h2>
+            <p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#3A2B22;">
+              Use the verification code below in the <strong>YUVEXA mobile app</strong> to confirm <strong>{{ .Email }}</strong>:
+            </p>
+            <div style="margin:24px 0;padding:18px;background-color:#FFFFFF;border:1px solid #E7DED2;border-radius:12px;text-align:center;">
+              <div style="font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:#81776F;margin-bottom:6px;">Confirmation OTP</div>
+              <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#D95532;">{{ .Token }}</div>
+            </div>
+            <p style="margin:0 0 18px;text-align:center;">
+              <a href="{{ .ConfirmationURL }}" style="display:inline-block;background-color:#D95532;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:10px;">Confirm Email</a>
+            </p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+```
+
+---
+
 ## 5. Change Email Address
 
 - **Subject:** `Confirm email change for YUVEXA Workspace`
@@ -184,9 +217,18 @@ Used when an employee taps **Forgot password?** (`resetPasswordForEmail`).
     <td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;border-radius:16px;overflow:hidden;">
         <tr>
-          <td style="background-color:#211812;padding:20px 28px;">
-            <span style="display:inline-block;background-color:#D95532;color:#FFFFFF;font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;border-radius:8px;">YUVEXA</span>
-            <span style="color:#F6F1E7;font-size:13px;margin-left:10px;">Employee Workspace</span>
+          <td style="background-color:#211812;padding:18px 28px;">
+            <table role="presentation" cellspacing="0" cellpadding="0">
+              <tr>
+                <td width="44" style="vertical-align:middle;">
+                  <img src="https://api.yuvexa.co.in/static/yuvexa-logo.png" width="36" height="36" alt="YUVEXA" style="display:block;width:36px;height:36px;border-radius:50%;border:0;">
+                </td>
+                <td style="vertical-align:middle;">
+                  <div style="color:#F6F1E7;font-size:15px;font-weight:800;letter-spacing:1.4px;">YUVEXA</div>
+                  <div style="color:#B7ABA0;font-size:12px;">Employee Workspace</div>
+                </td>
+              </tr>
+            </table>
           </td>
         </tr>
         <tr>
@@ -222,9 +264,18 @@ Used when an employee taps **Forgot password?** (`resetPasswordForEmail`).
     <td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;border-radius:16px;overflow:hidden;">
         <tr>
-          <td style="background-color:#211812;padding:20px 28px;">
-            <span style="display:inline-block;background-color:#D95532;color:#FFFFFF;font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;border-radius:8px;">YUVEXA</span>
-            <span style="color:#F6F1E7;font-size:13px;margin-left:10px;">Employee Workspace</span>
+          <td style="background-color:#211812;padding:18px 28px;">
+            <table role="presentation" cellspacing="0" cellpadding="0">
+              <tr>
+                <td width="44" style="vertical-align:middle;">
+                  <img src="https://api.yuvexa.co.in/static/yuvexa-logo.png" width="36" height="36" alt="YUVEXA" style="display:block;width:36px;height:36px;border-radius:50%;border:0;">
+                </td>
+                <td style="vertical-align:middle;">
+                  <div style="color:#F6F1E7;font-size:15px;font-weight:800;letter-spacing:1.4px;">YUVEXA</div>
+                  <div style="color:#B7ABA0;font-size:12px;">Employee Workspace</div>
+                </td>
+              </tr>
+            </table>
           </td>
         </tr>
         <tr>

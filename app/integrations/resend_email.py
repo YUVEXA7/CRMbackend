@@ -45,11 +45,54 @@ class ResendEmailClient:
         self._api_key = (settings.RESEND_API_KEY or "").strip()
         self._from_email = settings.RESEND_FROM_EMAIL.strip()
         self._base_url = settings.RESEND_API_BASE_URL.rstrip("/")
+        self._logo_url = settings.BRAND_LOGO_URL.strip()
         self._transport = transport
 
     @property
     def is_configured(self) -> bool:
         return bool(self._api_key and self._from_email)
+
+    def _render_email_shell(
+        self,
+        *,
+        heading: str,
+        body_html: str,
+        footer_text: str,
+    ) -> str:
+        safe_logo = html.escape(self._logo_url, quote=True)
+        logo_cell = (
+            f'<td width="44" style="vertical-align:middle;">'
+            f'<img src="{safe_logo}" width="36" height="36" alt="YUVEXA" '
+            'style="display:block;width:36px;height:36px;border-radius:50%;border:0;">'
+            "</td>"
+            if safe_logo
+            else ""
+        )
+        return (
+            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
+            'style="background-color:#F6F1E7;padding:32px 16px;'
+            "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,"
+            'sans-serif;">'
+            '<tr><td align="center">'
+            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
+            'style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;'
+            'border-radius:16px;overflow:hidden;">'
+            '<tr><td style="background-color:#211812;padding:18px 28px;">'
+            '<table role="presentation" cellspacing="0" cellpadding="0"><tr>'
+            f"{logo_cell}"
+            '<td style="vertical-align:middle;">'
+            '<div style="color:#F6F1E7;font-size:15px;font-weight:800;letter-spacing:1.4px;">'
+            "YUVEXA</div>"
+            '<div style="color:#B7ABA0;font-size:12px;">Employee Workspace</div>'
+            "</td></tr></table></td></tr>"
+            '<tr><td style="padding:28px;color:#211812;">'
+            f'<h2 style="margin:0 0 10px;font-size:20px;color:#211812;">{heading}</h2>'
+            f"{body_html}"
+            "</td></tr>"
+            f'<tr><td style="padding:16px 28px;border-top:1px solid #E7DED2;font-size:12px;'
+            f'color:#81776F;">{html.escape(footer_text)}</td></tr>'
+            "</table></td></tr></table>"
+        )
 
     async def _send_email(
         self,
@@ -117,23 +160,7 @@ class ResendEmailClient:
             )
             caution = "If you were not expecting this activation request, you may ignore it."
 
-        html_body = (
-            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
-            'style="background-color:#F6F1E7;padding:32px 16px;'
-            "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,"
-            'sans-serif;">'
-            '<tr><td align="center">'
-            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
-            'style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;'
-            'border-radius:16px;overflow:hidden;">'
-            '<tr><td style="background-color:#211812;padding:20px 28px;">'
-            '<span style="display:inline-block;background-color:#D95532;color:#FFFFFF;'
-            "font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;"
-            'border-radius:8px;">YUVEXA</span>'
-            '<span style="color:#F6F1E7;font-size:13px;margin-left:10px;">'
-            "Employee Workspace</span></td></tr>"
-            '<tr><td style="padding:28px;color:#211812;">'
-            f'<h2 style="margin:0 0 10px;font-size:20px;color:#211812;">{heading}</h2>'
+        body_html = (
             f'<p style="margin:0 0 12px;font-size:15px;color:#3A2B22;">Hi {safe_name},</p>'
             '<p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#3A2B22;">'
             f"{instruction}</p>"
@@ -144,10 +171,11 @@ class ResendEmailClient:
             '<div style="font-size:32px;font-weight:800;letter-spacing:8px;'
             f'color:#D95532;">{safe_otp}</div></div>'
             f'<p style="margin:0;font-size:13px;line-height:1.5;color:#81776F;">{caution}</p>'
-            "</td></tr>"
-            '<tr><td style="padding:16px 28px;border-top:1px solid #E7DED2;font-size:12px;'
-            'color:#81776F;">YUVEXA Workspace • @yuvexa.co.in</td></tr>'
-            "</table></td></tr></table>"
+        )
+        html_body = self._render_email_shell(
+            heading=heading,
+            body_html=body_html,
+            footer_text="YUVEXA Workspace • @yuvexa.co.in",
         )
         text_body = (
             f"Hi {full_name.strip() or 'Team Member'},\n\n"
@@ -179,24 +207,7 @@ class ResendEmailClient:
         safe_desig = html.escape(designation.strip())
 
         subject = "Welcome to YUVEXA Employee Workspace"
-        html_body = (
-            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
-            'style="background-color:#F6F1E7;padding:32px 16px;'
-            "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,"
-            'sans-serif;">'
-            '<tr><td align="center">'
-            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
-            'style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;'
-            'border-radius:16px;overflow:hidden;">'
-            '<tr><td style="background-color:#211812;padding:20px 28px;">'
-            '<span style="display:inline-block;background-color:#D95532;color:#FFFFFF;'
-            "font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;"
-            'border-radius:8px;">YUVEXA</span>'
-            '<span style="color:#F6F1E7;font-size:13px;margin-left:10px;">'
-            "Employee Workspace</span></td></tr>"
-            '<tr><td style="padding:28px;color:#211812;">'
-            '<h2 style="margin:0 0 10px;font-size:20px;color:#211812;">'
-            "Your YUVEXA account is ready</h2>"
+        body_html = (
             f'<p style="margin:0 0 12px;font-size:15px;color:#3A2B22;">Hi {safe_name},</p>'
             '<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#3A2B22;">'
             "HR has provisioned your YUVEXA CRM workspace profile:</p>"
@@ -212,10 +223,12 @@ class ResendEmailClient:
             '<p style="margin:0;font-size:14px;line-height:1.55;color:#3A2B22;">'
             "Open the YUVEXA mobile app and sign in with Google "
             "(<code>@yuvexa.co.in</code>) or tap <strong>Accept Invite</strong> to verify "
-            "your email with a one-time OTP and set your password.</p></td></tr>"
-            '<tr><td style="padding:16px 28px;border-top:1px solid #E7DED2;font-size:12px;'
-            'color:#81776F;">YUVEXA Workspace • @yuvexa.co.in</td></tr>'
-            "</table></td></tr></table>"
+            "your email with a one-time OTP and set your password.</p>"
+        )
+        html_body = self._render_email_shell(
+            heading="Your YUVEXA account is ready",
+            body_html=body_html,
+            footer_text="YUVEXA Workspace • @yuvexa.co.in",
         )
         text_body = (
             f"Hi {full_name.strip() or 'Team Member'},\n\n"

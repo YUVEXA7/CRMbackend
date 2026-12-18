@@ -168,3 +168,10 @@ def test_settings_normalizes_postgres_schemes_and_prepares_supabase_pooler_args(
     name_fn = connect_args["prepared_statement_name_func"]
     assert callable(name_fn)
     assert name_fn() != name_fn()
+
+
+async def test_brand_logo_static_asset_served(async_client: AsyncClient) -> None:
+    resp = await async_client.get("/static/yuvexa-logo.png")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/png"
+    assert resp.content.startswith(b"\x89PNG")

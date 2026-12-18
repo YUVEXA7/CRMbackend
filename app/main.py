@@ -3,9 +3,11 @@ import time
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from app.api.v1.endpoints.health import router as health_router
 from app.api.v1.router import api_v1_router
@@ -89,6 +91,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Expose liveness & readiness at root (/health/live, /health/ready) for Railway
     app.include_router(health_router)
     app.include_router(api_v1_router, prefix=cfg.API_V1_PREFIX)
+
+    logo_path = Path(__file__).resolve().parent / "static" / "yuvexa-logo.png"
+
+    @app.get("/static/yuvexa-logo.png", include_in_schema=False)
+    async def brand_logo() -> FileResponse:
+        return FileResponse(
+            logo_path,
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     return app
 
