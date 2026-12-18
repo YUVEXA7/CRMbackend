@@ -265,6 +265,23 @@ class AttendanceService:
         )
         return _to_record_out(saved)
 
+    async def list_adjustments(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        *,
+        status: str | None = None,
+    ) -> list[AdjustmentOut]:
+        employee_id_scope = (
+            None
+            if actor.role_code in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+            else actor.employee_id
+        )
+        rows = await self._repo.list_adjustments(
+            employee_id=employee_id_scope,
+            status=status,
+        )
+        return [_to_adj_out(row) for row in rows]
+
     async def submit_adjustment(
         self,
         actor: AuthenticatedEmployeeContext,

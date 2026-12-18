@@ -200,6 +200,11 @@ class _EmployeeRepo:
     async def get_by_id(self, employee_id: uuid.UUID):
         return self.s.employees.get(employee_id)
 
+    async def get_names_by_ids(self, employee_ids: set[uuid.UUID]):
+        return {
+            eid: self.s.employees[eid].full_name for eid in employee_ids if eid in self.s.employees
+        }
+
     async def get_by_code_or_email(self, code: str, email: str):
         return next(
             (
@@ -225,6 +230,31 @@ class _EmployeeRepo:
         employee.role = SimpleNamespace(code="employee")
         self.s.employees[employee.id] = employee
         return employee
+
+    async def initialize_leave_balances(self, employee_id: uuid.UUID, years: set[int]):
+        if not hasattr(self.s, "leave_types") or not hasattr(self.s, "balances"):
+            return
+        for year in years:
+            for lt in self.s.leave_types.values():
+                if not lt.requires_balance:
+                    continue
+                exists = any(
+                    b.employee_id == employee_id and b.leave_type_id == lt.id and b.year == year
+                    for b in self.s.balances
+                )
+                if not exists:
+                    self.s.balances.append(
+                        LeaveBalance(
+                            id=uuid.uuid4(),
+                            employee_id=employee_id,
+                            leave_type_id=lt.id,
+                            year=year,
+                            total_days=Decimal(lt.default_annual_quota),
+                            used_days=Decimal("0.0"),
+                            pending_days=Decimal("0.0"),
+                            leave_type=lt,
+                        )
+                    )
 
     async def update(self, employee):
         return employee
@@ -301,8 +331,13 @@ class _AttendanceRepo:
     async def add_audit(self, log):
         self.s.audit_logs.append(log)
 
-    async def list_adjustments(self, **_kwargs):
-        return self.s.adjustments
+    async def list_adjustments(self, *, employee_id=None, status=None):
+        items = self.s.adjustments
+        if employee_id is not None:
+            items = [a for a in items if a.employee_id == employee_id]
+        if status is not None:
+            items = [a for a in items if a.status == status]
+        return items
 
     async def get_adjustment_by_id(self, adj_id: uuid.UUID):
         return next((a for a in self.s.adjustments if a.id == adj_id), None)
@@ -604,10 +639,23 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
                 "phone": "+91 90000 00000",
                 "department_id": str(store.dept_id),
                 "designation_id": str(store.desig_id),
+                "reporting_manager_id": str(store.mgr_id),
                 "joining_date": "2026-12-01",
             },
         )
         assert hr_create.status_code == 201
+        new_hire_data = hr_create.json()["data"]
+        assert new_hire_data["reporting_manager_name"] == store.employees[store.mgr_id].full_name
+        new_hire_id = uuid.UUID(new_hire_data["id"])
+        assert any(b.employee_id == new_hire_id and b.year == 2026 for b in store.balances)
+        # HR can update employee phone and reporting manager name resolves
+        hr_upd = await client.patch(
+            f"/api/v1/employees/{new_hire_id}",
+            headers=hr_h,
+            json={"phone": "+91 90000 12345"},
+        )
+        assert hr_upd.status_code == 200
+        assert hr_upd.json()["data"]["phone"] == "+91 90000 12345"
         assert (
             await client.post(
                 "/api/v1/employees",
@@ -824,3 +872,41 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
                 json={"status": "To Do"},
             )
         ).status_code == 409
+
+        # 7. Attendance Adjustments: submit -> employee sees own, HR sees all & decides
+        adj = await client.post(
+            "/api/v1/attendance/adjustments",
+            headers=emp_h,
+            json={
+                "attendance_date": "2026-12-10",
+                "requested_check_in": "09:15:00",
+                "requested_check_out": "18:30:00",
+                "reason": "Biometric scanner offline",
+                "supporting_note": "Visitor badge signed at reception",
+            },
+        )
+        assert adj.status_code == 201
+        adj_id = adj.json()["data"]["id"]
+        emp_adjs = await client.get("/api/v1/attendance/adjustments", headers=emp_h)
+        assert emp_adjs.status_code == 200
+        assert len(emp_adjs.json()["data"]) == 1
+        other_adjs = await client.get("/api/v1/attendance/adjustments", headers=other_h)
+        assert other_adjs.status_code == 200
+        assert other_adjs.json()["data"] == []
+        hr_adjs = await client.get("/api/v1/attendance/adjustments", headers=hr_h)
+        assert hr_adjs.status_code == 200
+        assert len(hr_adjs.json()["data"]) == 1
+        assert (
+            await client.post(
+                f"/api/v1/attendance/adjustments/{adj_id}/approve",
+                headers=emp_h,
+                json={"comment": "Self approve"},
+            )
+        ).status_code == 403
+        hr_adj_approve = await client.post(
+            f"/api/v1/attendance/adjustments/{adj_id}/approve",
+            headers=hr_h,
+            json={"comment": "Verified"},
+        )
+        assert hr_adj_approve.status_code == 200
+        assert hr_adj_approve.json()["data"]["status"] == "Approved"

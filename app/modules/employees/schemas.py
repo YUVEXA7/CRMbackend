@@ -51,6 +51,7 @@ class EmployeeDirectoryOut(BaseModel):
     department: str
     designation: str
     reporting_manager_id: uuid.UUID | None = None
+    reporting_manager_name: str | None = None
     role: str
     office_location: str
     status: str
@@ -117,12 +118,20 @@ class EmployeeAdminUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    phone: str | None = Field(default=None, min_length=6, max_length=32)
     department_id: uuid.UUID | None = None
     designation_id: uuid.UUID | None = None
     reporting_manager_id: uuid.UUID | None = None
     status: str | None = Field(default=None, pattern="^(Active|Inactive|Suspended)$")
     office_location: str | None = Field(default=None, max_length=120)
     employment_type: str | None = Field(default=None, max_length=40)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _validate_phone_number(value)
 
 
 class ReportingInfoOut(BaseModel):

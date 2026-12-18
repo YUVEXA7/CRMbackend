@@ -128,6 +128,20 @@ async def list_organization_attendance(
     )
 
 
+@router.get("/adjustments", response_model=ApiResponse[list[AdjustmentOut]])
+async def list_adjustments(
+    status_filter: str | None = Query(default=None, alias="status"),
+    actor: AuthenticatedEmployeeContext = Depends(
+        require_permissions(PermissionCode.ATTENDANCE_OWN)
+    ),
+    svc: AttendanceService = Depends(get_attendance_service),
+) -> ApiResponse[list[AdjustmentOut]]:
+    return ok_response(
+        await svc.list_adjustments(actor, status=status_filter),
+        request_id=request_id_ctx.get(),
+    )
+
+
 @router.post(
     "/adjustments",
     status_code=status.HTTP_201_CREATED,

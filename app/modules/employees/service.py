@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
 from app.models.business import AuditLog
@@ -20,7 +21,11 @@ from app.modules.employees.schemas import (
 )
 
 
-def _to_directory(emp: Employee) -> EmployeeDirectoryOut:
+def _to_directory(
+    emp: Employee,
+    *,
+    reporting_manager_name: str | None = None,
+) -> EmployeeDirectoryOut:
     return EmployeeDirectoryOut(
         id=emp.id,
         employee_code=emp.employee_code,
@@ -29,13 +34,18 @@ def _to_directory(emp: Employee) -> EmployeeDirectoryOut:
         department=emp.department.name,
         designation=emp.designation.title,
         reporting_manager_id=emp.reporting_manager_id,
+        reporting_manager_name=reporting_manager_name,
         role=emp.role.code,
         office_location=emp.office_location,
         status=emp.status,
     )
 
 
-def _to_detail(emp: Employee) -> EmployeeDetailOut:
+def _to_detail(
+    emp: Employee,
+    *,
+    reporting_manager_name: str | None = None,
+) -> EmployeeDetailOut:
     return EmployeeDetailOut(
         id=emp.id,
         employee_code=emp.employee_code,
@@ -49,6 +59,7 @@ def _to_detail(emp: Employee) -> EmployeeDetailOut:
         department=emp.department.name,
         designation=emp.designation.title,
         reporting_manager_id=emp.reporting_manager_id,
+        reporting_manager_name=reporting_manager_name,
         role=emp.role.code,
         joining_date=emp.joining_date,
         employment_type=emp.employment_type,
@@ -60,6 +71,19 @@ def _to_detail(emp: Employee) -> EmployeeDetailOut:
 class EmployeeService:
     def __init__(self, repo: EmployeeRepository) -> None:
         self._repo = repo
+
+    async def _resolve_manager_names(self, employees: list[Employee]) -> dict[uuid.UUID, str]:
+        manager_ids = {e.reporting_manager_id for e in employees if e.reporting_manager_id}
+        if not manager_ids:
+            return {}
+        return await self._repo.get_names_by_ids(manager_ids)
+
+    async def _detail_with_manager(self, emp: Employee) -> EmployeeDetailOut:
+        mgr_name: str | None = None
+        if emp.reporting_manager_id:
+            mgr = await self._repo.get_by_id(emp.reporting_manager_id)
+            mgr_name = mgr.full_name if mgr else None
+        return _to_detail(emp, reporting_manager_name=mgr_name)
 
     async def list_employees(
         self,
@@ -93,13 +117,19 @@ class EmployeeService:
             page=page,
             page_size=page_size,
         )
-        return [_to_directory(e) for e in items], total
+        mgr_names = await self._resolve_manager_names(items)
+        return [
+            _to_directory(e, reporting_manager_name=mgr_names.get(e.reporting_manager_id))
+            if e.reporting_manager_id
+            else _to_directory(e)
+            for e in items
+        ], total
 
     async def get_my_profile(self, actor: AuthenticatedEmployeeContext) -> EmployeeDetailOut:
         emp = await self._repo.get_by_id(actor.employee_id)
         if emp is None:
             raise NotFoundError("Employee profile not found.")
-        return _to_detail(emp)
+        return await self._detail_with_manager(emp)
 
     async def update_my_profile(
         self,
@@ -124,7 +154,7 @@ class EmployeeService:
                 metadata_json={"updated_fields": sorted(updates.keys())},
             )
         )
-        return _to_detail(updated)
+        return await self._detail_with_manager(updated)
 
     async def get_employee_detail(
         self,
@@ -142,7 +172,7 @@ class EmployeeService:
         )
         if not (is_admin or is_self or is_manager_of_emp):
             raise ForbiddenError("You are not authorized to view this employee.")
-        return _to_detail(emp)
+        return await self._detail_with_manager(emp)
 
     async def create_employee(
         self,
@@ -162,6 +192,11 @@ class EmployeeService:
         if role is None:
             raise AppError(code="INVALID_ROLE", message="Unknown role code.", status_code=422)
 
+        if payload.reporting_manager_id is not None:
+            mgr = await self._repo.get_by_id(payload.reporting_manager_id)
+            if mgr is None:
+                raise NotFoundError("Reporting manager not found.")
+
         emp = Employee(
             employee_code=payload.employee_code.strip(),
             full_name=payload.full_name.strip(),
@@ -177,6 +212,9 @@ class EmployeeService:
             status="Active",
         )
         created = await self._repo.create(emp)
+        await self._repo.initialize_leave_balances(
+            created.id, {datetime.now(UTC).year, payload.joining_date.year}
+        )
         await self._repo.add_audit_log(
             AuditLog(
                 actor_employee_id=actor.employee_id,
@@ -186,7 +224,7 @@ class EmployeeService:
                 metadata_json={"employee_code": created.employee_code, "role": role.code},
             )
         )
-        return _to_detail(created)
+        return await self._detail_with_manager(created)
 
     async def update_employee(
         self,
@@ -203,6 +241,10 @@ class EmployeeService:
 
         if payload.reporting_manager_id == employee_id:
             raise ConflictError("An employee cannot report to themselves.")
+        if payload.reporting_manager_id is not None:
+            mgr = await self._repo.get_by_id(payload.reporting_manager_id)
+            if mgr is None:
+                raise NotFoundError("Reporting manager not found.")
 
         updates = payload.model_dump(exclude_unset=True)
         previous_status = emp.status
@@ -221,7 +263,7 @@ class EmployeeService:
                 metadata_json={"updated_fields": sorted(updates.keys())},
             )
         )
-        return _to_detail(updated)
+        return await self._detail_with_manager(updated)
 
     async def get_reporting(
         self,
@@ -249,7 +291,13 @@ class EmployeeService:
         if not (is_admin or is_self_manager):
             raise ForbiddenError("Not authorized to view this team.")
         team = await self._repo.get_team(employee_id)
-        return [_to_directory(e) for e in team]
+        mgr_names = await self._resolve_manager_names(team)
+        return [
+            _to_directory(e, reporting_manager_name=mgr_names.get(e.reporting_manager_id))
+            if e.reporting_manager_id
+            else _to_directory(e)
+            for e in team
+        ]
 
     async def list_departments(self) -> list[DepartmentOut]:
         depts = await self._repo.list_departments()
@@ -302,4 +350,4 @@ class EmployeeService:
                 metadata_json={"previous_role": previous_role, "new_role": role.code},
             )
         )
-        return _to_detail(updated)
+        return await self._detail_with_manager(updated)
