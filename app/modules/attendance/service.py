@@ -22,6 +22,8 @@ from app.modules.authorization.policies import AuthenticatedEmployeeContext
 
 # Bengaluru HQ Office Timezone (IST = UTC+05:30) for determining office calendar date.
 OFFICE_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
+MINIMUM_SHIFT_MINUTES = 9 * 60
+COMPLETED_ATTENDANCE_STATUSES = ("Completed", "Present", "Half Day")
 
 
 def _office_today(now_utc: datetime) -> date:
@@ -82,7 +84,7 @@ class AttendanceService:
         if existing is not None:
             if existing.status == "Checked In":
                 raise ConflictError("You have already checked in for today.")
-            if existing.status in ("Completed", "Present"):
+            if existing.status in COMPLETED_ATTENDANCE_STATUSES:
                 raise ConflictError("Today's attendance is already completed.")
 
         rec = existing or AttendanceRecord(
@@ -117,7 +119,7 @@ class AttendanceService:
         total_minutes = max(0, int((now_utc - existing.check_in_at).total_seconds() // 60))
         existing.check_out_at = now_utc
         existing.total_minutes = total_minutes
-        existing.status = "Completed"
+        existing.status = "Completed" if total_minutes >= MINIMUM_SHIFT_MINUTES else "Half Day"
         saved = await self._repo.save_record(existing)
         await self._repo.add_audit(
             AttendanceAuditLog(
@@ -127,6 +129,7 @@ class AttendanceService:
                 new_state={
                     "check_out_at": now_utc.isoformat(),
                     "total_minutes": total_minutes,
+                    "minimum_shift_minutes": MINIMUM_SHIFT_MINUTES,
                     "status": saved.status,
                 },
             )
@@ -158,7 +161,7 @@ class AttendanceService:
         month: int,
     ) -> AttendanceSummaryOut:
         records = await self._repo.get_monthly_records(actor.employee_id, year, month)
-        completed = sum(1 for r in records if r.status in ("Completed", "Present"))
+        completed = sum(1 for r in records if r.status in COMPLETED_ATTENDANCE_STATUSES)
         total_minutes = sum(r.total_minutes for r in records)
         return AttendanceSummaryOut(
             year=year,

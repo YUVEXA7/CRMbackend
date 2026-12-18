@@ -624,7 +624,7 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
             )
         ).status_code == 422
 
-        # 3. Attendance: check-in, duplicate, check-out, HR correction
+        # 3. Attendance: check-in, duplicate, <9h (Half Day), >=9h (Completed), HR edit
         assert (await client.post("/api/v1/attendance/check-out", headers=emp_h)).status_code == 409
         ci = await client.post("/api/v1/attendance/check-in", headers=emp_h, json={})
         assert ci.status_code == 200
@@ -632,9 +632,23 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
         assert (
             await client.post("/api/v1/attendance/check-in", headers=emp_h, json={})
         ).status_code == 409
-        co = await client.post("/api/v1/attendance/check-out", headers=emp_h)
-        assert co.status_code == 200
-        assert co.json()["data"]["status"] == "Completed"
+        co_early = await client.post("/api/v1/attendance/check-out", headers=emp_h)
+        assert co_early.status_code == 200
+        assert co_early.json()["data"]["status"] == "Half Day"
+        # Cannot check in again after Half Day check-out
+        assert (
+            await client.post("/api/v1/attendance/check-in", headers=emp_h, json={})
+        ).status_code == 409
+
+        # Full 9h+ shift for another employee -> Completed
+        ci_full = await client.post("/api/v1/attendance/check-in", headers=other_h, json={})
+        assert ci_full.status_code == 200
+        other_rec = next(r for r in store.attendance if str(r.id) == ci_full.json()["data"]["id"])
+        other_rec.check_in_at = datetime.now(UTC) - timedelta(hours=9, minutes=5)
+        co_full = await client.post("/api/v1/attendance/check-out", headers=other_h)
+        assert co_full.status_code == 200
+        assert co_full.json()["data"]["status"] == "Completed"
+        assert co_full.json()["data"]["total_minutes"] >= 540
         assert (
             await client.patch(
                 f"/api/v1/attendance/{att_id}",
