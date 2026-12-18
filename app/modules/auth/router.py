@@ -1,21 +1,60 @@
 from fastapi import APIRouter, Depends
 
+from app.core.config import Settings
 from app.core.dependencies import (
+    get_app_settings,
+    get_identity_service,
     get_verified_token_claims,
     require_authenticated_user,
 )
 from app.core.logging import request_id_ctx
 from app.core.security import SupabaseTokenClaims
+from app.integrations.supabase_auth import AuthAdminClient, SupabaseAuthAdminClient
 from app.modules.auth.schemas import (
     AuthMeResponse,
     AuthPermissionsResponse,
+    OtpAuthorizeIn,
+    OtpAuthorizeOut,
     TokenVerificationPreview,
 )
 from app.modules.authorization.permissions import RoleCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
+from app.modules.identity.service import IdentityService
 from app.schemas.common import ApiResponse, ok_response
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def get_auth_admin_client(
+    settings: Settings = Depends(get_app_settings),
+) -> AuthAdminClient:
+    return SupabaseAuthAdminClient(settings)
+
+
+@router.post(
+    "/otp/authorize",
+    response_model=ApiResponse[OtpAuthorizeOut],
+    summary="Verify provisioned @yuvexa.co.in workspace eligibility before OTP or reset email",
+)
+async def authorize_otp_request(
+    payload: OtpAuthorizeIn,
+    identity_service: IdentityService = Depends(get_identity_service),
+    auth_admin: AuthAdminClient = Depends(get_auth_admin_client),
+) -> ApiResponse[OtpAuthorizeOut]:
+    employee = await identity_service.authorize_prelogin_email(payload.work_email)
+    provisioned = False
+    if payload.purpose == "activation" and auth_admin.is_configured:
+        provisioned = await auth_admin.ensure_user_exists(employee.work_email)
+    return ok_response(
+        OtpAuthorizeOut(
+            allowed=True,
+            work_email=employee.work_email,
+            full_name=employee.full_name,
+            purpose=payload.purpose,
+            supabase_user_provisioned=provisioned,
+        ),
+        request_id=request_id_ctx.get(),
+    )
 
 
 @router.get(

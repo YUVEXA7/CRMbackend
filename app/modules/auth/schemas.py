@@ -1,8 +1,27 @@
 import uuid
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from app.modules.authorization.permissions import RoleCode
+
+
+class OtpAuthorizeIn(BaseModel):
+    work_email: str = Field(..., min_length=5, max_length=254)
+    purpose: Literal["activation", "recovery"] = "activation"
+
+    @field_validator("work_email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class OtpAuthorizeOut(BaseModel):
+    allowed: bool
+    work_email: str
+    full_name: str
+    purpose: Literal["activation", "recovery"]
+    supabase_user_provisioned: bool = False
 
 
 class TokenVerificationPreview(BaseModel):

@@ -12,6 +12,7 @@ from app.core.dependencies import (
     require_roles,
 )
 from app.main import create_app
+from app.modules.auth.router import get_auth_admin_client
 from app.modules.authorization.permissions import (
     ROLE_PERMISSION_MATRIX,
     PermissionCode,
@@ -135,3 +136,84 @@ async def test_auth_me_and_permissions_enforce_auth_and_rbac(
             headers={"Authorization": f"Bearer {hr_token}"},
         )
         assert allowed_resp.status_code == 200
+
+
+async def test_otp_authorize_requires_active_provisioned_yuvexa_employee(
+    test_settings: Settings,
+) -> None:
+    active_emp = _fake_employee(
+        auth_user_id=uuid.uuid4(),
+        role_code=RoleCode.EMPLOYEE.value,
+        status="Active",
+    )
+    active_emp.work_email = "active.user@yuvexa.co.in"
+    inactive_emp = _fake_employee(
+        auth_user_id=uuid.uuid4(),
+        role_code=RoleCode.EMPLOYEE.value,
+        status="Inactive",
+    )
+    inactive_emp.work_email = "inactive.user@yuvexa.co.in"
+    by_email = {
+        active_emp.work_email: active_emp,
+        inactive_emp.work_email: inactive_emp,
+    }
+
+    class _PreloginRepo:
+        async def get_employee_by_auth_user_id(self, uid: uuid.UUID):
+            return None
+
+        async def get_employee_by_work_email(self, work_email: str):
+            return by_email.get(work_email.strip().lower())
+
+    ensured_emails: list[str] = []
+
+    class _StubAuthAdmin:
+        is_configured = True
+
+        async def ensure_user_exists(self, email: str) -> bool:
+            ensured_emails.append(email)
+            return True
+
+    app = create_app(test_settings)
+    app.dependency_overrides[get_identity_service] = lambda: IdentityService(_PreloginRepo())
+    app.dependency_overrides[get_auth_admin_client] = lambda: _StubAuthAdmin()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        bad_domain = await client.post(
+            "/api/v1/auth/otp/authorize",
+            json={"work_email": "user@gmail.com", "purpose": "activation"},
+        )
+        assert bad_domain.status_code == 403
+
+        unprovisioned = await client.post(
+            "/api/v1/auth/otp/authorize",
+            json={"work_email": "unknown@yuvexa.co.in", "purpose": "activation"},
+        )
+        assert unprovisioned.status_code == 403
+
+        inactive = await client.post(
+            "/api/v1/auth/otp/authorize",
+            json={"work_email": "inactive.user@yuvexa.co.in", "purpose": "recovery"},
+        )
+        assert inactive.status_code == 403
+
+        activated = await client.post(
+            "/api/v1/auth/otp/authorize",
+            json={"work_email": "  Active.User@yuvexa.co.in ", "purpose": "activation"},
+        )
+        assert activated.status_code == 200
+        assert activated.json()["data"]["allowed"] is True
+        assert activated.json()["data"]["work_email"] == "active.user@yuvexa.co.in"
+        assert activated.json()["data"]["supabase_user_provisioned"] is True
+        assert ensured_emails == ["active.user@yuvexa.co.in"]
+
+        recovery = await client.post(
+            "/api/v1/auth/otp/authorize",
+            json={"work_email": "active.user@yuvexa.co.in", "purpose": "recovery"},
+        )
+        assert recovery.status_code == 200
+        assert recovery.json()["data"]["purpose"] == "recovery"
+        assert recovery.json()["data"]["supabase_user_provisioned"] is False
+        assert ensured_emails == ["active.user@yuvexa.co.in"]
