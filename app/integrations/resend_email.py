@@ -118,17 +118,36 @@ class ResendEmailClient:
             caution = "If you were not expecting this activation request, you may ignore it."
 
         html_body = (
-            '<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;'
-            'padding:24px;color:#1f2937;">'
-            f'<h2 style="margin:0 0 12px;color:#111827;">{heading}</h2>'
-            f"<p>Hi {safe_name},</p>"
-            f"<p>{instruction}</p>"
-            '<div style="margin:24px 0;padding:16px;background:#fdf4f0;border:1px solid #f2cfc2;'
-            "border-radius:8px;text-align:center;font-size:28px;font-weight:700;"
-            f'letter-spacing:6px;color:#b45309;">{safe_otp}</div>'
-            f'<p style="font-size:13px;color:#4b5563;">{caution}</p>'
-            '<p style="font-size:12px;color:#6b7280;">YUVEXA Employee Workspace</p>'
-            "</div>"
+            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
+            'style="background-color:#F6F1E7;padding:32px 16px;'
+            "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,"
+            'sans-serif;">'
+            '<tr><td align="center">'
+            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
+            'style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;'
+            'border-radius:16px;overflow:hidden;">'
+            '<tr><td style="background-color:#211812;padding:20px 28px;">'
+            '<span style="display:inline-block;background-color:#D95532;color:#FFFFFF;'
+            "font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;"
+            'border-radius:8px;">YUVEXA</span>'
+            '<span style="color:#F6F1E7;font-size:13px;margin-left:10px;">'
+            "Employee Workspace</span></td></tr>"
+            '<tr><td style="padding:28px;color:#211812;">'
+            f'<h2 style="margin:0 0 10px;font-size:20px;color:#211812;">{heading}</h2>'
+            f'<p style="margin:0 0 12px;font-size:15px;color:#3A2B22;">Hi {safe_name},</p>'
+            '<p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#3A2B22;">'
+            f"{instruction}</p>"
+            '<div style="margin:24px 0;padding:18px;background-color:#FFFFFF;'
+            'border:1px solid #E7DED2;border-radius:12px;text-align:center;">'
+            '<div style="font-size:11px;text-transform:uppercase;letter-spacing:1.4px;'
+            'color:#81776F;margin-bottom:6px;">One-Time Passcode</div>'
+            '<div style="font-size:32px;font-weight:800;letter-spacing:8px;'
+            f'color:#D95532;">{safe_otp}</div></div>'
+            f'<p style="margin:0;font-size:13px;line-height:1.5;color:#81776F;">{caution}</p>'
+            "</td></tr>"
+            '<tr><td style="padding:16px 28px;border-top:1px solid #E7DED2;font-size:12px;'
+            'color:#81776F;">YUVEXA Workspace • @yuvexa.co.in</td></tr>'
+            "</table></td></tr></table>"
         )
         text_body = (
             f"Hi {full_name.strip() or 'Team Member'},\n\n"
@@ -161,22 +180,42 @@ class ResendEmailClient:
 
         subject = "Welcome to YUVEXA Employee Workspace"
         html_body = (
-            '<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;'
-            'padding:24px;color:#1f2937;">'
-            '<h2 style="margin:0 0 12px;color:#111827;">Your YUVEXA account is ready</h2>'
-            f"<p>Hi {safe_name},</p>"
-            "<p>HR has provisioned your YUVEXA CRM workspace profile:</p>"
-            "<ul>"
+            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
+            'style="background-color:#F6F1E7;padding:32px 16px;'
+            "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,"
+            'sans-serif;">'
+            '<tr><td align="center">'
+            '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
+            'style="max-width:520px;background-color:#FAF7F2;border:1px solid #E7DED2;'
+            'border-radius:16px;overflow:hidden;">'
+            '<tr><td style="background-color:#211812;padding:20px 28px;">'
+            '<span style="display:inline-block;background-color:#D95532;color:#FFFFFF;'
+            "font-weight:800;font-size:13px;letter-spacing:1.5px;padding:6px 12px;"
+            'border-radius:8px;">YUVEXA</span>'
+            '<span style="color:#F6F1E7;font-size:13px;margin-left:10px;">'
+            "Employee Workspace</span></td></tr>"
+            '<tr><td style="padding:28px;color:#211812;">'
+            '<h2 style="margin:0 0 10px;font-size:20px;color:#211812;">'
+            "Your YUVEXA account is ready</h2>"
+            f'<p style="margin:0 0 12px;font-size:15px;color:#3A2B22;">Hi {safe_name},</p>'
+            '<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#3A2B22;">'
+            "HR has provisioned your YUVEXA CRM workspace profile:</p>"
+            '<div style="margin:16px 0;padding:16px;background-color:#FFFFFF;'
+            'border:1px solid #E7DED2;border-radius:12px;">'
+            '<ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.7;'
+            'color:#211812;">'
             f"<li><strong>Work Email:</strong> {safe_email}</li>"
             f"<li><strong>Employee Code:</strong> {safe_code}</li>"
             f"<li><strong>Department:</strong> {safe_dept}</li>"
             f"<li><strong>Designation:</strong> {safe_desig}</li>"
-            "</ul>"
-            "<p>Open the YUVEXA mobile app and sign in with Google "
+            "</ul></div>"
+            '<p style="margin:0;font-size:14px;line-height:1.55;color:#3A2B22;">'
+            "Open the YUVEXA mobile app and sign in with Google "
             "(<code>@yuvexa.co.in</code>) or tap <strong>Accept Invite</strong> to verify "
-            "your email with a one-time OTP and set your password.</p>"
-            '<p style="font-size:12px;color:#6b7280;">YUVEXA Employee Workspace</p>'
-            "</div>"
+            "your email with a one-time OTP and set your password.</p></td></tr>"
+            '<tr><td style="padding:16px 28px;border-top:1px solid #E7DED2;font-size:12px;'
+            'color:#81776F;">YUVEXA Workspace • @yuvexa.co.in</td></tr>'
+            "</table></td></tr></table>"
         )
         text_body = (
             f"Hi {full_name.strip() or 'Team Member'},\n\n"
