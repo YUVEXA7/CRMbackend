@@ -102,22 +102,27 @@ async def seed_roles_and_permissions(session: AsyncSession) -> dict[str, int]:
 
 
 DEFAULT_DEPARTMENTS: list[tuple[str, str]] = [
+    ("Sales", "SLS"),
+    ("IT", "IT"),
+    ("People & HR", "HR"),
     ("Engineering", "ENG"),
     ("Product Design", "DSN"),
-    ("People & HR", "HR"),
     ("Quality Assurance", "QA"),
     ("Operations", "OPS"),
     ("Executive", "EXEC"),
 ]
 
 DEFAULT_DESIGNATIONS: list[str] = [
+    "Sales Head",
+    "Sales Executive",
+    "IT Engineer",
+    "HR Administrator",
+    "Super Admin & Director",
     "Engineer",
     "Backend Engineer",
     "QA Lead",
     "Senior Product Designer",
     "Engineering Manager",
-    "HR Administrator",
-    "Super Admin & Director",
 ]
 
 DEFAULT_LEAVE_TYPES: list[tuple[str, str, int, bool]] = [
