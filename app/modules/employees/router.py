@@ -14,10 +14,12 @@ from app.core.dependencies import (
 from app.core.logging import request_id_ctx
 from app.db.session import get_db_session
 from app.integrations.resend_email import ResendEmailClient
+from app.integrations.supabase_auth import SupabaseAuthAdminClient
 from app.modules.authorization.permissions import PermissionCode, RoleCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.employees.repository import SQLAlchemyEmployeeRepository
 from app.modules.employees.schemas import (
+    AuditLogOut,
     DepartmentOut,
     DesignationOut,
     EmployeeAdminUpdateIn,
@@ -25,6 +27,7 @@ from app.modules.employees.schemas import (
     EmployeeDetailOut,
     EmployeeDirectoryOut,
     ReportingInfoOut,
+    ResendInviteOut,
     RoleAssignIn,
     RoleOut,
     SelfProfileUpdateIn,
@@ -42,6 +45,7 @@ def get_employee_service(
     return EmployeeService(
         SQLAlchemyEmployeeRepository(db),
         email_client=ResendEmailClient(settings),
+        auth_admin=SupabaseAuthAdminClient(settings),
     )
 
 
@@ -213,4 +217,38 @@ async def assign_employee_role(
     return ok_response(
         await svc.assign_role(actor, employee_id, payload),
         request_id=request_id_ctx.get(),
+    )
+
+
+@router.post("/employees/{employee_id}/resend-invite", response_model=ApiResponse[ResendInviteOut])
+async def resend_employee_invite(
+    employee_id: uuid.UUID,
+    actor: AuthenticatedEmployeeContext = Depends(
+        require_roles(RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+    ),
+    svc: EmployeeService = Depends(get_employee_service),
+) -> ApiResponse[ResendInviteOut]:
+    return ok_response(
+        await svc.resend_invite(actor, employee_id),
+        request_id=request_id_ctx.get(),
+    )
+
+
+@router.get("/audit-logs", response_model=ApiResponse[list[AuditLogOut]])
+async def list_audit_logs(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=100),
+    actor: AuthenticatedEmployeeContext = Depends(require_roles(RoleCode.SUPER_ADMIN)),
+    svc: EmployeeService = Depends(get_employee_service),
+) -> ApiResponse[list[AuditLogOut]]:
+    items, total = await svc.list_audit_logs(actor, page=page, page_size=page_size)
+    return ok_response(
+        items,
+        request_id=request_id_ctx.get(),
+        pagination=PaginationMeta(
+            page=page,
+            page_size=page_size,
+            total_items=total,
+            total_pages=math.ceil(total / page_size) if total > 0 else 0,
+        ),
     )

@@ -1,13 +1,19 @@
+import logging
 import uuid
 from datetime import date
 from decimal import Decimal
 
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
-from app.models.business import LeaveApprovalHistory, LeaveRequest
+from app.integrations.google_workspace import GoogleWorkspaceProtocol
+from app.integrations.workflow_email import WorkflowEmailNotifierProtocol
+from app.models.business import LeaveApprovalHistory, LeaveRequest, OrganizationHoliday
 from app.modules.authorization.permissions import RoleCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.leaves.repository import LeaveRepository
 from app.modules.leaves.schemas import (
+    BalanceInitIn,
+    BalanceInitOut,
+    HolidayCreateIn,
     HolidayOut,
     LeaveBalanceOut,
     LeaveCreateIn,
@@ -49,8 +55,17 @@ def _to_out(req: LeaveRequest) -> LeaveRequestOut:
 
 
 class LeaveService:
-    def __init__(self, repo: LeaveRepository) -> None:
+    def __init__(
+        self,
+        repo: LeaveRepository,
+        *,
+        google_workspace: GoogleWorkspaceProtocol | None = None,
+        email_notifier: WorkflowEmailNotifierProtocol | None = None,
+    ) -> None:
         self._repo = repo
+        self._google_workspace = google_workspace
+        self._email_notifier = email_notifier
+        self._logger = logging.getLogger(__name__)
 
     async def list_types(self) -> list[LeaveTypeOut]:
         return [
@@ -145,7 +160,24 @@ class LeaveService:
                 note=payload.reason.strip(),
             )
         )
-        return _to_out((await self._repo.get_by_id(created.id)) or created)
+        saved = (await self._repo.get_by_id(created.id)) or created
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_manager_of_employee(
+                employee_id=actor.employee_id,
+                category="leave",
+                subject=f"Leave Request Pending Approval: {actor.full_name}",
+                heading="New Team Leave Request",
+                badge_label="Pending Manager",
+                summary=f"{actor.full_name} submitted a leave request awaiting your review.",
+                details=[
+                    ("Request Code", saved.request_code),
+                    ("Leave Type", saved.leave_type.name),
+                    ("Dates", f"{saved.start_date} to {saved.end_date}"),
+                    ("Duration", f"{float(saved.days_count)}d ({saved.day_portion})"),
+                    ("Reason", saved.reason),
+                ],
+            )
+        return _to_out(saved)
 
     async def list_my_requests(
         self,
@@ -254,7 +286,35 @@ class LeaveService:
             )
         )
         await self._repo.flush()
-        return _to_out((await self._repo.get_by_id(req.id)) or req)
+        saved = (await self._repo.get_by_id(req.id)) or req
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_employee(
+                employee_id=saved.employee_id,
+                category="leave",
+                subject=(
+                    f"Leave {saved.request_code} Moved to HR Final Review"
+                    if payload.approve
+                    else f"Leave {saved.request_code} Rejected by Manager"
+                ),
+                heading=(
+                    "Manager Approved Leave Request"
+                    if payload.approve
+                    else "Leave Request Rejected"
+                ),
+                badge_label=saved.stage,
+                summary=(
+                    f"{actor.full_name} approved your request and forwarded it to HR."
+                    if payload.approve
+                    else f"{actor.full_name} rejected your leave request."
+                ),
+                details=[
+                    ("Request Code", saved.request_code),
+                    ("Leave Type", saved.leave_type.name),
+                    ("Dates", f"{saved.start_date} to {saved.end_date}"),
+                    ("Note", saved.manager_note or "-"),
+                ],
+            )
+        return _to_out(saved)
 
     async def hr_decision(
         self,
@@ -298,7 +358,51 @@ class LeaveService:
             )
         )
         await self._repo.flush()
-        return _to_out((await self._repo.get_by_id(req.id)) or req)
+        saved = (await self._repo.get_by_id(req.id)) or req
+        if (
+            payload.approve
+            and self._google_workspace
+            and self._google_workspace.is_calendar_configured
+        ):
+            try:
+                await self._google_workspace.sync_leave_event(
+                    leave_id=saved.id,
+                    employee_name=saved.employee.full_name,
+                    leave_type=saved.leave_type.name,
+                    start_date=saved.start_date,
+                    end_date=saved.end_date,
+                    day_portion=saved.day_portion,
+                )
+            except Exception as exc:  # pragma: no cover - non-blocking Workspace hook
+                self._logger.warning(
+                    "Google Calendar leave sync failed for leave %s (%s)",
+                    saved.id,
+                    type(exc).__name__,
+                )
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_employee(
+                employee_id=saved.employee_id,
+                category="leave",
+                subject=(
+                    f"Leave {saved.request_code} Approved by HR"
+                    if payload.approve
+                    else f"Leave {saved.request_code} Rejected by HR"
+                ),
+                heading="Leave Approved" if payload.approve else "Leave Rejected",
+                badge_label=saved.stage,
+                summary=(
+                    f"HR ({actor.full_name}) granted final approval for your leave."
+                    if payload.approve
+                    else f"HR ({actor.full_name}) rejected your leave request."
+                ),
+                details=[
+                    ("Request Code", saved.request_code),
+                    ("Leave Type", saved.leave_type.name),
+                    ("Dates", f"{saved.start_date} to {saved.end_date}"),
+                    ("HR Note", saved.hr_note or "-"),
+                ],
+            )
+        return _to_out(saved)
 
     async def cancel_request(
         self,
@@ -352,12 +456,80 @@ class LeaveService:
     async def list_holidays(self, year: int) -> list[HolidayOut]:
         return [
             HolidayOut(
+                id=h.id,
                 holiday_date=h.holiday_date,
                 name=h.name,
                 holiday_type=h.holiday_type,
             )
             for h in await self._repo.list_holidays(year)
         ]
+
+    async def create_holiday(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        payload: HolidayCreateIn,
+    ) -> HolidayOut:
+        if actor.role_code not in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
+            raise ForbiddenError("Only HR Admin or Super Admin can add organization holidays.")
+        existing = await self._repo.get_holiday_by_date(payload.holiday_date)
+        if existing is not None:
+            raise ConflictError("A holiday already exists on that date.")
+        hol = await self._repo.create_holiday(
+            OrganizationHoliday(
+                holiday_date=payload.holiday_date,
+                name=payload.name.strip(),
+                holiday_type=payload.holiday_type,
+                year=payload.holiday_date.year,
+            )
+        )
+        if self._google_workspace and self._google_workspace.is_calendar_configured:
+            try:
+                await self._google_workspace.sync_holiday_event(
+                    name=hol.name,
+                    holiday_date=hol.holiday_date,
+                    description=f"{hol.holiday_type} Holiday",
+                )
+            except Exception as exc:  # pragma: no cover - non-blocking Workspace hook
+                self._logger.warning(
+                    "Google Calendar holiday sync failed for %s (%s)",
+                    hol.id,
+                    type(exc).__name__,
+                )
+        return HolidayOut(
+            id=hol.id,
+            holiday_date=hol.holiday_date,
+            name=hol.name,
+            holiday_type=hol.holiday_type,
+        )
+
+    async def delete_holiday(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        holiday_id: uuid.UUID,
+    ) -> None:
+        if actor.role_code not in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
+            raise ForbiddenError("Only HR Admin or Super Admin can delete organization holidays.")
+        hol = await self._repo.get_holiday_by_id(holiday_id)
+        if hol is None:
+            raise NotFoundError("Holiday not found.")
+        await self._repo.delete_holiday(hol)
+
+    async def initialize_year_balances(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        payload: BalanceInitIn,
+    ) -> BalanceInitOut:
+        if actor.role_code not in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
+            raise ForbiddenError("Only HR Admin or Super Admin can initialize leave balances.")
+        employees_processed, balances_created = await self._repo.initialize_balances_for_year(
+            year=payload.year,
+            employee_id=payload.employee_id,
+        )
+        return BalanceInitOut(
+            year=payload.year,
+            employees_processed=employees_processed,
+            balances_created=balances_created,
+        )
 
     async def _release_pending_balance(self, req: LeaveRequest) -> None:
         if not req.leave_type.requires_balance:

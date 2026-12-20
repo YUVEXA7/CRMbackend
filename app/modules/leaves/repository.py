@@ -1,8 +1,10 @@
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Protocol
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -46,6 +48,13 @@ class LeaveRepository(Protocol):
     ) -> list[LeaveRequest]: ...
     async def add_history(self, entry: LeaveApprovalHistory) -> None: ...
     async def list_holidays(self, year: int) -> list[OrganizationHoliday]: ...
+    async def get_holiday_by_id(self, holiday_id: uuid.UUID) -> OrganizationHoliday | None: ...
+    async def get_holiday_by_date(self, holiday_date: date) -> OrganizationHoliday | None: ...
+    async def create_holiday(self, holiday: OrganizationHoliday) -> OrganizationHoliday: ...
+    async def delete_holiday(self, holiday: OrganizationHoliday) -> None: ...
+    async def initialize_balances_for_year(
+        self, *, year: int, employee_id: uuid.UUID | None = None
+    ) -> tuple[int, int]: ...
     async def flush(self) -> None: ...
 
 
@@ -176,6 +185,65 @@ class SQLAlchemyLeaveRepository:
             .order_by(OrganizationHoliday.holiday_date.asc())
         )
         return list((await self._session.execute(stmt)).scalars().all())
+
+    async def get_holiday_by_id(self, holiday_id: uuid.UUID) -> OrganizationHoliday | None:
+        return (
+            await self._session.execute(
+                select(OrganizationHoliday).where(OrganizationHoliday.id == holiday_id)
+            )
+        ).scalar_one_or_none()
+
+    async def get_holiday_by_date(self, holiday_date: date) -> OrganizationHoliday | None:
+        return (
+            await self._session.execute(
+                select(OrganizationHoliday).where(OrganizationHoliday.holiday_date == holiday_date)
+            )
+        ).scalar_one_or_none()
+
+    async def create_holiday(self, holiday: OrganizationHoliday) -> OrganizationHoliday:
+        self._session.add(holiday)
+        await self._session.flush()
+        return holiday
+
+    async def delete_holiday(self, holiday: OrganizationHoliday) -> None:
+        await self._session.delete(holiday)
+        await self._session.flush()
+
+    async def initialize_balances_for_year(
+        self, *, year: int, employee_id: uuid.UUID | None = None
+    ) -> tuple[int, int]:
+        emp_stmt = select(Employee.id).where(Employee.status == "Active")
+        if employee_id is not None:
+            emp_stmt = emp_stmt.where(Employee.id == employee_id)
+        emp_ids = list((await self._session.execute(emp_stmt)).scalars().all())
+        if not emp_ids:
+            return 0, 0
+        leave_types = [
+            lt for lt in await self.list_types() if lt.requires_balance
+        ]
+        rows = [
+            {
+                "employee_id": eid,
+                "leave_type_id": lt.id,
+                "year": year,
+                "total_days": Decimal(lt.default_annual_quota),
+                "used_days": Decimal("0"),
+                "pending_days": Decimal("0"),
+            }
+            for eid in emp_ids
+            for lt in leave_types
+        ]
+        if not rows:
+            return len(emp_ids), 0
+        stmt = (
+            pg_insert(LeaveBalance)
+            .values(rows)
+            .on_conflict_do_nothing(index_elements=["employee_id", "leave_type_id", "year"])
+        )
+        res = await self._session.execute(stmt)
+        await self._session.flush()
+        created_count = res.rowcount if res.rowcount is not None and res.rowcount >= 0 else 0
+        return len(emp_ids), created_count
 
     async def flush(self) -> None:
         await self._session.flush()

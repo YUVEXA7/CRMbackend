@@ -38,6 +38,9 @@ class EmployeeRepository(Protocol):
     async def list_designations(self) -> list[Designation]: ...
     async def list_roles(self) -> list[Role]: ...
     async def add_audit_log(self, log: AuditLog) -> None: ...
+    async def list_audit_logs(
+        self, *, page: int, page_size: int
+    ) -> tuple[list[AuditLog], int]: ...
 
 
 class SQLAlchemyEmployeeRepository:
@@ -189,3 +192,16 @@ class SQLAlchemyEmployeeRepository:
     async def add_audit_log(self, log: AuditLog) -> None:
         self._session.add(log)
         await self._session.flush()
+
+    async def list_audit_logs(
+        self, *, page: int, page_size: int
+    ) -> tuple[list[AuditLog], int]:
+        total = int(await self._session.scalar(select(func.count()).select_from(AuditLog)) or 0)
+        stmt = (
+            select(AuditLog)
+            .order_by(AuditLog.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        items = list((await self._session.execute(stmt)).scalars().all())
+        return items, total

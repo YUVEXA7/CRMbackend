@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str | None = None
     SUPABASE_JWT_AUDIENCE: str = "authenticated"
     SUPABASE_JWKS_URL: str | None = None
+    SUPABASE_ANON_KEY: str | None = None
     SUPABASE_SERVICE_ROLE_KEY: str | None = None
     SUPABASE_STORAGE_BUCKET: str = "yuvexa-private-docs"
     ALLOWED_EMAIL_DOMAIN: str = "yuvexa.co.in"
@@ -46,6 +47,17 @@ class Settings(BaseSettings):
     RESEND_FROM_EMAIL: str = "YUVEXA Workspace <no-reply@yuvexa.co.in>"
     RESEND_API_BASE_URL: str = "https://api.resend.com"
     BRAND_LOGO_URL: str = "https://api.yuvexa.co.in/static/yuvexa-logo.png"
+
+    # Google Workspace Integration (SSO + Directory Sync + Calendar + Drive)
+    GOOGLE_OAUTH_CLIENT_ID: str = (
+        "451918655571-jcn2n893jutp20mlev0e4epbikt82jks.apps.googleusercontent.com"
+    )
+    GOOGLE_WORKSPACE_DOMAIN: str = "yuvexa.co.in"
+    GOOGLE_WORKSPACE_CLIENT_EMAIL: str | None = None
+    GOOGLE_WORKSPACE_PRIVATE_KEY: str | None = None
+    GOOGLE_WORKSPACE_ADMIN_EMAIL: str | None = None
+    GOOGLE_WORKSPACE_CALENDAR_ID: str = "primary"
+    GOOGLE_WORKSPACE_DRIVE_FOLDER_ID: str | None = None
 
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://localhost:8080"]
@@ -96,6 +108,10 @@ class Settings(BaseSettings):
     @property
     def expected_jwt_issuer(self) -> str:
         return f"{self.SUPABASE_URL.rstrip('/')}/auth/v1"
+
+    @property
+    def effective_supabase_api_key(self) -> str:
+        return (self.SUPABASE_ANON_KEY or self.SUPABASE_SERVICE_ROLE_KEY or "").strip()
 
 
 @lru_cache

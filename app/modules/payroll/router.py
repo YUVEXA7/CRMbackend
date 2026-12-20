@@ -1,12 +1,15 @@
 import math
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_permissions
+from app.core.config import Settings
+from app.core.dependencies import get_app_settings, require_permissions
 from app.core.logging import request_id_ctx
 from app.db.session import get_db_session
+from app.integrations.resend_email import ResendEmailClient
+from app.integrations.workflow_email import WorkflowEmailNotifier
 from app.modules.authorization.permissions import PermissionCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.payroll.repository import SQLAlchemyPayrollRepository
@@ -14,6 +17,7 @@ from app.modules.payroll.schemas import (
     PayrollCalculateIn,
     PayrollPeriodCreateIn,
     PayrollPeriodOut,
+    PayrollPrefillItemOut,
     PayrollRunCreateIn,
     PayrollRunOut,
     PayrollTransitionIn,
@@ -25,8 +29,14 @@ from app.schemas.common import ApiResponse, PaginationMeta, ok_response
 router = APIRouter(prefix="/payroll", tags=["Payroll"])
 
 
-def get_payroll_service(db: AsyncSession = Depends(get_db_session)) -> PayrollService:
-    return PayrollService(SQLAlchemyPayrollRepository(db))
+def get_payroll_service(
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> PayrollService:
+    return PayrollService(
+        SQLAlchemyPayrollRepository(db),
+        email_notifier=WorkflowEmailNotifier(db, ResendEmailClient(settings)),
+    )
 
 
 @router.get("/periods", response_model=ApiResponse[list[PayrollPeriodOut]])
@@ -98,6 +108,17 @@ async def get_run(
     svc: PayrollService = Depends(get_payroll_service),
 ) -> ApiResponse[PayrollRunOut]:
     return ok_response(await svc.get_run(run_id), request_id=request_id_ctx.get())
+
+
+@router.get("/runs/{run_id}/prefill", response_model=ApiResponse[list[PayrollPrefillItemOut]])
+async def get_run_prefill(
+    run_id: uuid.UUID,
+    _: AuthenticatedEmployeeContext = Depends(
+        require_permissions(PermissionCode.PAYROLL_ADMINISTER)
+    ),
+    svc: PayrollService = Depends(get_payroll_service),
+) -> ApiResponse[list[PayrollPrefillItemOut]]:
+    return ok_response(await svc.get_run_prefill(run_id), request_id=request_id_ctx.get())
 
 
 @router.post("/runs/{run_id}/calculate", response_model=ApiResponse[PayrollRunOut])
@@ -193,4 +214,20 @@ async def get_my_payslip(
     return ok_response(
         await svc.get_my_payslip(actor, payslip_id),
         request_id=request_id_ctx.get(),
+    )
+
+
+@router.get("/me/payslips/{payslip_id}/pdf")
+async def download_my_payslip_pdf(
+    payslip_id: uuid.UUID,
+    actor: AuthenticatedEmployeeContext = Depends(
+        require_permissions(PermissionCode.PAYSLIPS_READ_OWN)
+    ),
+    svc: PayrollService = Depends(get_payroll_service),
+) -> Response:
+    pdf_bytes, filename = await svc.get_my_payslip_pdf(actor, payslip_id)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

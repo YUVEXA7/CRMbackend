@@ -93,6 +93,19 @@ class NotificationService:
         count = await self._repo.mark_all_read(actor.employee_id, datetime.now(UTC))
         return ReadAllOut(updated_count=count)
 
+    async def dismiss(
+        self, actor: AuthenticatedEmployeeContext, notification_id: uuid.UUID
+    ) -> NotificationOut:
+        notif = await self._repo.get_by_id(notification_id)
+        if notif is None:
+            raise NotFoundError("Notification not found.")
+        if notif.recipient_employee_id != actor.employee_id:
+            raise ForbiddenError("Cannot dismiss another employee's notification.")
+        if notif.dismissed_at is None:
+            notif.dismissed_at = datetime.now(UTC)
+            await self._repo.flush()
+        return _to_out(notif)
+
     async def get_preferences(
         self, actor: AuthenticatedEmployeeContext
     ) -> NotificationPreferencesSchema:

@@ -90,6 +90,20 @@ async def mark_all_read(
     return ok_response(await svc.mark_all_read(actor), request_id=request_id_ctx.get())
 
 
+@router.delete("/{notification_id}", response_model=ApiResponse[NotificationOut])
+async def dismiss_notification(
+    notification_id: uuid.UUID,
+    actor: AuthenticatedEmployeeContext = Depends(
+        require_permissions(PermissionCode.NOTIFICATIONS_OWN)
+    ),
+    svc: NotificationService = Depends(get_notification_service),
+) -> ApiResponse[NotificationOut]:
+    return ok_response(
+        await svc.dismiss(actor, notification_id),
+        request_id=request_id_ctx.get(),
+    )
+
+
 @router.get("/preferences", response_model=ApiResponse[NotificationPreferencesSchema])
 async def get_preferences(
     actor: AuthenticatedEmployeeContext = Depends(

@@ -4,9 +4,12 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_permissions
+from app.core.config import Settings
+from app.core.dependencies import get_app_settings, require_permissions
 from app.core.logging import request_id_ctx
 from app.db.session import get_db_session
+from app.integrations.resend_email import ResendEmailClient
+from app.integrations.workflow_email import WorkflowEmailNotifier
 from app.modules.authorization.permissions import PermissionCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.performance.repository import SQLAlchemyPerformanceRepository
@@ -28,8 +31,14 @@ from app.schemas.common import ApiResponse, PaginationMeta, ok_response
 router = APIRouter(prefix="/performance", tags=["Performance"])
 
 
-def get_performance_service(db: AsyncSession = Depends(get_db_session)) -> PerformanceService:
-    return PerformanceService(SQLAlchemyPerformanceRepository(db))
+def get_performance_service(
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> PerformanceService:
+    return PerformanceService(
+        SQLAlchemyPerformanceRepository(db),
+        email_notifier=WorkflowEmailNotifier(db, ResendEmailClient(settings)),
+    )
 
 
 @router.get("/cycles", response_model=ApiResponse[list[CycleOut]])

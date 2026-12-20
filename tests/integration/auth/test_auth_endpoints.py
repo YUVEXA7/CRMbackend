@@ -13,7 +13,9 @@ from app.core.dependencies import (
     require_permissions,
     require_roles,
 )
+from app.core.exceptions import AppError
 from app.integrations.resend_email import ResendEmailClient
+from app.integrations.supabase_auth import SupabaseAuthSession
 from app.main import create_app
 from app.modules.auth.router import get_auth_admin_client, get_email_client
 from app.modules.authorization.permissions import (
@@ -325,3 +327,189 @@ async def test_otp_authorize_dispatches_via_resend_when_configured(
         )
         assert failed.status_code == 502
         assert failed.json()["error"]["code"] == "EMAIL_DELIVERY_FAILED"
+
+
+async def test_fastapi_supabase_auth_proxy_endpoints(
+    test_settings: Settings,
+) -> None:
+    emp_auth_id = uuid.uuid4()
+    emp = _fake_employee(
+        auth_user_id=emp_auth_id,
+        role_code=RoleCode.HR_ADMIN.value,
+        status="Active",
+    )
+    emp.work_email = "hr.lead@yuvexa.co.in"
+    emp.full_name = "Nisha Rao"
+
+    class _Repo:
+        async def get_employee_by_auth_user_id(self, uid: uuid.UUID):
+            return emp if uid == emp_auth_id else None
+
+        async def get_employee_by_work_email(self, work_email: str):
+            return emp if work_email.strip().lower() == emp.work_email else None
+
+    valid_access_token = _build_token(test_settings, emp_auth_id)
+    calls: list[str] = []
+
+    class _AuthProxyStub:
+        is_configured = True
+
+        async def sign_in_with_password(self, *, email: str, password: str) -> SupabaseAuthSession:
+            calls.append(f"password:{email}")
+            if password != "Yuvexa@2026":
+                raise AppError(
+                    code="AUTH_FAILED",
+                    message="Invalid login credentials",
+                    status_code=401,
+                )
+            return SupabaseAuthSession(
+                access_token=valid_access_token,
+                refresh_token="refresh_1",
+                expires_in=3600,
+                token_type="bearer",
+                auth_user_id=emp_auth_id,
+                email=email,
+            )
+
+        async def sign_in_with_id_token(
+            self,
+            *,
+            provider: str,
+            id_token: str,
+            access_token: str | None = None,
+        ) -> SupabaseAuthSession:
+            calls.append(f"google:{provider}")
+            if id_token.startswith("external_"):
+                return SupabaseAuthSession(
+                    access_token=valid_access_token,
+                    refresh_token="refresh_ext",
+                    expires_in=3600,
+                    token_type="bearer",
+                    auth_user_id=uuid.uuid4(),
+                    email="outsider@gmail.com",
+                )
+            return SupabaseAuthSession(
+                access_token=valid_access_token,
+                refresh_token="refresh_google",
+                expires_in=3600,
+                token_type="bearer",
+                auth_user_id=emp_auth_id,
+                email=emp.work_email,
+            )
+
+        async def verify_email_otp(
+            self,
+            *,
+            email: str,
+            token: str,
+            purpose: str,
+        ) -> SupabaseAuthSession:
+            calls.append(f"otp_verify:{purpose}:{email}:{token}")
+            if token != "482910":
+                raise AppError(
+                    code="INVALID_OTP",
+                    message="Invalid or expired verification OTP.",
+                    status_code=401,
+                )
+            return SupabaseAuthSession(
+                access_token=valid_access_token,
+                refresh_token="refresh_otp",
+                expires_in=3600,
+                token_type="bearer",
+                auth_user_id=emp_auth_id,
+                email=email,
+            )
+
+        async def update_user_password(self, *, access_token: str, new_password: str) -> None:
+            calls.append(f"password_update:{len(new_password)}")
+
+        async def refresh_session(self, *, refresh_token: str) -> SupabaseAuthSession:
+            calls.append(f"refresh:{refresh_token}")
+            return SupabaseAuthSession(
+                access_token=valid_access_token,
+                refresh_token="refresh_2",
+                expires_in=3600,
+                token_type="bearer",
+                auth_user_id=emp_auth_id,
+                email=emp.work_email,
+            )
+
+        async def sign_out(self, *, access_token: str) -> None:
+            calls.append("sign_out")
+
+    app = create_app(test_settings)
+    app.dependency_overrides[get_identity_service] = lambda: IdentityService(_Repo())
+    app.dependency_overrides[get_auth_admin_client] = lambda: _AuthProxyStub()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        # Unprovisioned user rejected before calling Supabase
+        blocked = await client.post(
+            "/api/v1/auth/login",
+            json={"work_email": "unknown@yuvexa.co.in", "password": "Yuvexa@2026"},
+        )
+        assert blocked.status_code == 403
+        assert calls == []
+
+        # Wrong password surfaced cleanly as 401
+        bad_pw = await client.post(
+            "/api/v1/auth/login",
+            json={"work_email": "hr.lead@yuvexa.co.in", "password": "WrongPassword1"},
+        )
+        assert bad_pw.status_code == 401
+
+        # Valid login via FastAPI proxy returns token + identity
+        ok_login = await client.post(
+            "/api/v1/auth/login",
+            json={"work_email": "hr.lead@yuvexa.co.in", "password": "Yuvexa@2026"},
+        )
+        assert ok_login.status_code == 200
+        assert ok_login.json()["data"]["access_token"] == valid_access_token
+        assert ok_login.json()["data"]["user"]["role"] == "hr_admin"
+
+        # Non-yuvexa Google user rejected and cleaned up server-side
+        bad_google = await client.post(
+            "/api/v1/auth/google",
+            json={"id_token": "external_google_id_token_value"},
+        )
+        assert bad_google.status_code == 403
+        assert "sign_out" in calls
+
+        # Provisioned Google user succeeds
+        ok_google = await client.post(
+            "/api/v1/auth/google",
+            json={"id_token": "valid_google_id_token_12345"},
+        )
+        assert ok_google.status_code == 200
+        assert ok_google.json()["data"]["refresh_token"] == "refresh_google"
+
+        # OTP verify + authenticated password update + refresh + logout
+        otp_ok = await client.post(
+            "/api/v1/auth/otp/verify",
+            json={"work_email": "hr.lead@yuvexa.co.in", "otp": "482910", "purpose": "activation"},
+        )
+        assert otp_ok.status_code == 200
+        assert otp_ok.json()["data"]["refresh_token"] == "refresh_otp"
+
+        pw_ok = await client.post(
+            "/api/v1/auth/password",
+            headers={"Authorization": f"Bearer {valid_access_token}"},
+            json={"new_password": "NewYuvexa@2026"},
+        )
+        assert pw_ok.status_code == 200
+        assert pw_ok.json()["data"]["updated"] is True
+
+        refreshed = await client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": "refresh_1"},
+        )
+        assert refreshed.status_code == 200
+        assert refreshed.json()["data"]["refresh_token"] == "refresh_2"
+
+        logged_out = await client.post(
+            "/api/v1/auth/logout",
+            headers={"Authorization": f"Bearer {valid_access_token}"},
+        )
+        assert logged_out.status_code == 200
+        assert logged_out.json()["data"]["signed_out"] is True

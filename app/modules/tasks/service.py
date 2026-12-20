@@ -2,6 +2,7 @@ import uuid
 from decimal import Decimal
 
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
+from app.integrations.workflow_email import WorkflowEmailNotifierProtocol
 from app.models.business import AuditLog, Task, TaskActivity, TaskComment
 from app.modules.authorization.permissions import RoleCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
@@ -55,8 +56,14 @@ def _to_out(t: Task) -> TaskOut:
 
 
 class TaskService:
-    def __init__(self, repo: TaskRepository) -> None:
+    def __init__(
+        self,
+        repo: TaskRepository,
+        *,
+        email_notifier: WorkflowEmailNotifierProtocol | None = None,
+    ) -> None:
         self._repo = repo
+        self._email_notifier = email_notifier
 
     async def create_task(
         self,
@@ -115,7 +122,23 @@ class TaskService:
                 metadata_json={"assignee_id": str(assignee.id), "project_id": str(project.id)},
             )
         )
-        return _to_out((await self._repo.get_by_id(created.id)) or created)
+        saved = (await self._repo.get_by_id(created.id)) or created
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_employee(
+                employee_id=assignee.id,
+                category="task",
+                subject=f"New Task Assigned: {saved.title}",
+                heading="New Task Assigned",
+                badge_label=saved.priority,
+                summary=f"{actor.full_name} assigned a task to you under {project.name}.",
+                details=[
+                    ("Task Code", saved.task_code),
+                    ("Project", project.name),
+                    ("Priority", saved.priority),
+                    ("Due Date", saved.due_date.isoformat() if saved.due_date else "-"),
+                ],
+            )
+        return _to_out(saved)
 
     async def list_tasks(
         self,
@@ -236,8 +259,28 @@ class TaskService:
         for field, value in updates.items():
             setattr(task, field, value)
 
+        reassigned_to = None
+        if "assignee_id" in payload.model_dump(exclude_unset=True):
+            reassigned_to = payload.assignee_id
+
         await self._repo.flush()
-        return _to_out((await self._repo.get_by_id(task.id)) or task)
+        saved = (await self._repo.get_by_id(task.id)) or task
+        if reassigned_to is not None and self._email_notifier is not None:
+            await self._email_notifier.notify_employee(
+                employee_id=reassigned_to,
+                category="task",
+                subject=f"Task Assigned to You: {saved.title}",
+                heading="Task Assignment Updated",
+                badge_label=saved.priority,
+                summary=f"{actor.full_name} assigned {saved.task_code} to you.",
+                details=[
+                    ("Task", saved.title),
+                    ("Project", saved.project.name),
+                    ("Status", saved.status),
+                    ("Due Date", saved.due_date.isoformat() if saved.due_date else "-"),
+                ],
+            )
+        return _to_out(saved)
 
     async def update_status(
         self,

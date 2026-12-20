@@ -32,6 +32,19 @@ class EmailClient(Protocol):
         designation: str,
     ) -> bool: ...
 
+    async def send_notification_email(
+        self,
+        *,
+        to_email: str,
+        full_name: str,
+        subject: str,
+        heading: str,
+        badge_label: str,
+        summary: str,
+        details: list[tuple[str, str]] | None = None,
+        action_hint: str = "Open the YUVEXA mobile app to review the details.",
+    ) -> bool: ...
+
 
 class ResendEmailClient:
     """Transactional email sender backed by the Resend HTTP API."""
@@ -239,6 +252,74 @@ class ResendEmailClient:
             f"- Designation: {designation}\n\n"
             "Open the YUVEXA mobile app and sign in with Google (@yuvexa.co.in) or tap "
             "Accept Invite to verify your email with an OTP and set your password.\n"
+        )
+        return await self._send_email(
+            to_email=to_email,
+            subject=subject,
+            html_body=html_body,
+            text_body=text_body,
+        )
+
+    async def send_notification_email(
+        self,
+        *,
+        to_email: str,
+        full_name: str,
+        subject: str,
+        heading: str,
+        badge_label: str,
+        summary: str,
+        details: list[tuple[str, str]] | None = None,
+        action_hint: str = "Open the YUVEXA mobile app to review the details.",
+    ) -> bool:
+        safe_name = html.escape(full_name.strip() or "Team Member")
+        safe_heading = html.escape(heading.strip())
+        safe_badge = html.escape(badge_label.strip())
+        safe_summary = html.escape(summary.strip())
+        safe_hint = html.escape(action_hint.strip())
+
+        detail_items = ""
+        text_details = ""
+        if details:
+            rows = "".join(
+                f"<li><strong>{html.escape(k)}:</strong> {html.escape(v)}</li>"
+                for k, v in details
+                if v.strip()
+            )
+            if rows:
+                detail_items = (
+                    '<div style="margin:16px 0;padding:16px;background-color:#FFFFFF;'
+                    'border:1px solid #E7DED2;border-radius:12px;">'
+                    '<ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.7;'
+                    f'color:#211812;">{rows}</ul></div>'
+                )
+                text_details = "\n" + "\n".join(
+                    f"- {k}: {v}" for k, v in details if v.strip()
+                ) + "\n"
+
+        body_html = (
+            '<div style="margin:0 0 14px;">'
+            '<span style="display:inline-block;padding:4px 12px;border-radius:999px;'
+            'background-color:#F8EDDE;border:1px solid #E7DED2;color:#9A6A44;'
+            'font-size:11px;font-weight:700;letter-spacing:0.9px;'
+            f'text-transform:uppercase;">{safe_badge}</span></div>'
+            f'<p style="margin:0 0 12px;font-size:15px;color:#3A2B22;">Hi {safe_name},</p>'
+            f'<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#3A2B22;">'
+            f"{safe_summary}</p>"
+            f"{detail_items}"
+            f'<p style="margin:0;font-size:13px;line-height:1.5;color:#81776F;">{safe_hint}</p>'
+        )
+        html_body = self._render_email_shell(
+            heading=safe_heading,
+            body_html=body_html,
+            footer_text="YUVEXA Workspace • @yuvexa.co.in",
+        )
+        text_body = (
+            f"Hi {full_name.strip() or 'Team Member'},\n\n"
+            f"[{badge_label.strip()}] {heading.strip()}\n"
+            f"{summary.strip()}\n"
+            f"{text_details}\n"
+            f"{action_hint.strip()}\n"
         )
         return await self._send_email(
             to_email=to_email,

@@ -13,6 +13,7 @@ from app.models.advanced import (
     Payslip,
 )
 from app.models.business import AuditLog
+from app.models.identity import Employee
 
 
 class PayrollRepository(Protocol):
@@ -26,6 +27,11 @@ class PayrollRepository(Protocol):
     async def create_run(self, run: PayrollRun) -> PayrollRun: ...
     async def replace_run_items(self, run_id: uuid.UUID, items: list[PayrollRunItem]) -> None: ...
     async def list_run_items(self, run_id: uuid.UUID) -> list[PayrollRunItem]: ...
+    async def list_active_employees(self) -> list[Employee]: ...
+    async def get_employees_by_ids(
+        self, employee_ids: set[uuid.UUID]
+    ) -> dict[uuid.UUID, Employee]: ...
+    async def list_latest_items_by_employee(self) -> dict[uuid.UUID, PayrollRunItem]: ...
     async def add_approval(self, approval: PayrollApproval) -> None: ...
     async def create_payslips(self, payslips: list[Payslip]) -> None: ...
     async def list_my_published_payslips(
@@ -119,6 +125,41 @@ class SQLAlchemyPayrollRepository:
             .scalars()
             .all()
         )
+
+    async def list_active_employees(self) -> list[Employee]:
+        stmt = (
+            select(Employee)
+            .where(Employee.status == "Active")
+            .options(selectinload(Employee.department))
+            .order_by(Employee.full_name.asc())
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def get_employees_by_ids(
+        self, employee_ids: set[uuid.UUID]
+    ) -> dict[uuid.UUID, Employee]:
+        if not employee_ids:
+            return {}
+        stmt = (
+            select(Employee)
+            .where(Employee.id.in_(employee_ids))
+            .options(selectinload(Employee.department))
+        )
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        return {emp.id: emp for emp in rows}
+
+    async def list_latest_items_by_employee(self) -> dict[uuid.UUID, PayrollRunItem]:
+        stmt = (
+            select(PayrollRunItem)
+            .join(PayrollRun, PayrollRunItem.payroll_run_id == PayrollRun.id)
+            .order_by(PayrollRun.created_at.desc())
+        )
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        latest: dict[uuid.UUID, PayrollRunItem] = {}
+        for row in rows:
+            if row.employee_id not in latest:
+                latest[row.employee_id] = row
+        return latest
 
     async def add_approval(self, approval: PayrollApproval) -> None:
         self._session.add(approval)

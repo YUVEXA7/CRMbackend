@@ -5,17 +5,25 @@ from datetime import UTC, date, datetime
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.core.dependencies import (
+    get_app_settings,
     require_authenticated_user,
     require_permissions,
     require_roles,
 )
 from app.core.logging import request_id_ctx
 from app.db.session import get_db_session
+from app.integrations.google_workspace import GoogleWorkspaceClient
+from app.integrations.resend_email import ResendEmailClient
+from app.integrations.workflow_email import WorkflowEmailNotifier
 from app.modules.authorization.permissions import PermissionCode, RoleCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.leaves.repository import SQLAlchemyLeaveRepository
 from app.modules.leaves.schemas import (
+    BalanceInitIn,
+    BalanceInitOut,
+    HolidayCreateIn,
     HolidayOut,
     LeaveBalanceOut,
     LeaveCreateIn,
@@ -29,8 +37,15 @@ from app.schemas.common import ApiResponse, PaginationMeta, ok_response
 router = APIRouter(prefix="/leaves", tags=["Leave"])
 
 
-def get_leave_service(db: AsyncSession = Depends(get_db_session)) -> LeaveService:
-    return LeaveService(SQLAlchemyLeaveRepository(db))
+def get_leave_service(
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> LeaveService:
+    return LeaveService(
+        SQLAlchemyLeaveRepository(db),
+        google_workspace=GoogleWorkspaceClient(settings),
+        email_notifier=WorkflowEmailNotifier(db, ResendEmailClient(settings)),
+    )
 
 
 @router.get("/types", response_model=ApiResponse[list[LeaveTypeOut]])
@@ -48,6 +63,49 @@ async def list_holidays(
     svc: LeaveService = Depends(get_leave_service),
 ) -> ApiResponse[list[HolidayOut]]:
     return ok_response(await svc.list_holidays(year), request_id=request_id_ctx.get())
+
+
+@router.post(
+    "/holidays",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ApiResponse[HolidayOut],
+)
+async def create_holiday(
+    payload: HolidayCreateIn,
+    actor: AuthenticatedEmployeeContext = Depends(
+        require_roles(RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+    ),
+    svc: LeaveService = Depends(get_leave_service),
+) -> ApiResponse[HolidayOut]:
+    return ok_response(
+        await svc.create_holiday(actor, payload),
+        request_id=request_id_ctx.get(),
+    )
+
+
+@router.delete("/holidays/{holiday_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_holiday(
+    holiday_id: uuid.UUID,
+    actor: AuthenticatedEmployeeContext = Depends(
+        require_roles(RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+    ),
+    svc: LeaveService = Depends(get_leave_service),
+) -> None:
+    await svc.delete_holiday(actor, holiday_id)
+
+
+@router.post("/balances/initialize", response_model=ApiResponse[BalanceInitOut])
+async def initialize_year_balances(
+    payload: BalanceInitIn,
+    actor: AuthenticatedEmployeeContext = Depends(
+        require_roles(RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+    ),
+    svc: LeaveService = Depends(get_leave_service),
+) -> ApiResponse[BalanceInitOut]:
+    return ok_response(
+        await svc.initialize_year_balances(actor, payload),
+        request_id=request_id_ctx.get(),
+    )
 
 
 @router.get("/balances/me", response_model=ApiResponse[list[LeaveBalanceOut]])

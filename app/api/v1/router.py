@@ -5,6 +5,7 @@ from app.modules.attendance.router import router as attendance_router
 from app.modules.auth.router import router as auth_router
 from app.modules.documents.router import router as documents_router
 from app.modules.employees.router import router as employees_router
+from app.modules.integrations.router import router as integrations_router
 from app.modules.leaves.router import router as leaves_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.payroll.router import router as payroll_router
@@ -24,3 +25,4 @@ api_v1_router.include_router(documents_router)
 api_v1_router.include_router(announcements_router)
 api_v1_router.include_router(notifications_router)
 api_v1_router.include_router(performance_router)
+api_v1_router.include_router(integrations_router)

@@ -2,6 +2,7 @@ import uuid
 from decimal import Decimal
 
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
+from app.integrations.workflow_email import WorkflowEmailNotifierProtocol
 from app.models.advanced import (
     PerformanceCycle,
     PerformanceGoal,
@@ -76,8 +77,14 @@ def _to_review(r: PerformanceReview) -> ReviewOut:
 
 
 class PerformanceService:
-    def __init__(self, repo: PerformanceRepository) -> None:
+    def __init__(
+        self,
+        repo: PerformanceRepository,
+        *,
+        email_notifier: WorkflowEmailNotifierProtocol | None = None,
+    ) -> None:
         self._repo = repo
+        self._email_notifier = email_notifier
 
     async def list_cycles(self) -> list[CycleOut]:
         return [_to_cycle(c) for c in await self._repo.list_cycles()]
@@ -117,9 +124,25 @@ class PerformanceService:
                 message="Goal target_date cannot precede start_date.",
                 status_code=422,
             )
+        target_owner = payload.owner_employee_id or actor.employee_id
+        if target_owner != actor.employee_id:
+            if actor.role_code == RoleCode.EMPLOYEE:
+                raise ForbiddenError("Employees can only create personal goals.")
+            target_emp = await self._repo.get_employee(target_owner)
+            if target_emp is None or target_emp.status != "Active":
+                raise AppError(
+                    code="INVALID_GOAL_OWNER",
+                    message="Goal assignee must be an active employee.",
+                    status_code=422,
+                )
+            if (
+                actor.role_code == RoleCode.MANAGER
+                and target_emp.reporting_manager_id != actor.employee_id
+            ):
+                raise ForbiddenError("Managers can only assign goals to their direct reports.")
         goal = await self._repo.create_goal(
             PerformanceGoal(
-                owner_employee_id=actor.employee_id,
+                owner_employee_id=target_owner,
                 title=payload.title.strip(),
                 description=payload.description.strip(),
                 category=payload.category.strip(),
@@ -184,6 +207,19 @@ class PerformanceService:
                 stage="PendingSelfReview",
             )
         )
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_employee(
+                employee_id=emp.id,
+                category="performance",
+                subject=f"Appraisal Cycle Opened: {cycle.name}",
+                heading="Self-Review Assigned",
+                badge_label="PendingSelfReview",
+                summary=f"HR ({actor.full_name}) opened your appraisal review for {cycle.name}.",
+                details=[
+                    ("Cycle", cycle.name),
+                    ("Reviewer", mgr.full_name),
+                ],
+            )
         return _to_review(rev)
 
     async def list_reviews(
@@ -288,6 +324,19 @@ class PerformanceService:
                 )
             )
             await self._repo.flush()
+            if self._email_notifier is not None:
+                await self._email_notifier.notify_employee(
+                    employee_id=rev.reviewer_manager_id,
+                    category="performance",
+                    subject=f"Appraisal Review Ready: {rev.employee.full_name}",
+                    heading="Self-Review Submitted",
+                    badge_label="Pending Manager Review",
+                    summary=(
+                        f"{rev.employee.full_name} submitted self-assessment for "
+                        f"{rev.cycle.name}."
+                    ),
+                    details=[("Cycle", rev.cycle.name), ("Employee", rev.employee.full_name)],
+                )
             return _to_review(rev)
 
         if rev.stage == "PendingManagerReview":
@@ -318,6 +367,29 @@ class PerformanceService:
                 )
             )
             await self._repo.flush()
+            if self._email_notifier is not None:
+                returned = payload.action == "return"
+                await self._email_notifier.notify_employee(
+                    employee_id=rev.employee_id,
+                    category="performance",
+                    subject=(
+                        f"Appraisal Returned for Updates: {rev.cycle.name}"
+                        if returned
+                        else f"Manager Reviewed Appraisal: {rev.cycle.name}"
+                    ),
+                    heading=(
+                        "Appraisal Returned for Changes"
+                        if returned
+                        else "Appraisal Forwarded to HR"
+                    ),
+                    badge_label=to_stage,
+                    summary=(
+                        f"{actor.full_name} returned your self-review with feedback."
+                        if returned
+                        else f"{actor.full_name} reviewed your appraisal and forwarded it to HR."
+                    ),
+                    details=[("Cycle", rev.cycle.name), ("Feedback", feedback)],
+                )
             return _to_review(rev)
 
         raise ConflictError("Review cannot be submitted in its current stage.")
@@ -347,4 +419,14 @@ class PerformanceService:
             )
         )
         await self._repo.flush()
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_employee(
+                employee_id=rev.employee_id,
+                category="performance",
+                subject=f"Appraisal Completed: {rev.cycle.name}",
+                heading="Performance Review Completed",
+                badge_label="Completed",
+                summary=f"HR ({actor.full_name}) finalized your performance review.",
+                details=[("Cycle", rev.cycle.name), ("HR Comment", payload.hr_comment)],
+            )
         return _to_review(rev)

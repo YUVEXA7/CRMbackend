@@ -32,6 +32,7 @@ class GoalCreateIn(BaseModel):
     start_date: date
     target_date: date
     priority: str = Field(default="High", pattern="^(Low|Medium|High|Urgent)$")
+    owner_employee_id: uuid.UUID | None = None
 
 
 class GoalProgressIn(BaseModel):

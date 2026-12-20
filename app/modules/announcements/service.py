@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.integrations.workflow_email import WorkflowEmailNotifierProtocol
 from app.models.advanced import Announcement
 from app.models.business import AuditLog
 from app.modules.announcements.repository import AnnouncementRepository
@@ -41,8 +42,14 @@ def _to_out(ann: Announcement, actor_id: uuid.UUID) -> AnnouncementOut:
 
 
 class AnnouncementService:
-    def __init__(self, repo: AnnouncementRepository) -> None:
+    def __init__(
+        self,
+        repo: AnnouncementRepository,
+        *,
+        email_notifier: WorkflowEmailNotifierProtocol | None = None,
+    ) -> None:
         self._repo = repo
+        self._email_notifier = email_notifier
 
     def _can_view(self, actor: AuthenticatedEmployeeContext, ann: Announcement) -> bool:
         if actor.role_code in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
@@ -139,7 +146,22 @@ class AnnouncementService:
                 metadata_json={"audience": ann.audience},
             )
         )
-        return _to_out((await self._repo.get_by_id(ann.id)) or ann, actor.employee_id)
+        saved = (await self._repo.get_by_id(ann.id)) or ann
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_audience(
+                audience=saved.audience,
+                category="announcement",
+                subject=f"[{saved.priority}] {saved.title}",
+                heading=saved.title,
+                badge_label=f"{saved.priority} • {saved.audience}",
+                summary=saved.body,
+                details=[
+                    ("Published By", actor.full_name),
+                    ("Audience", saved.audience),
+                ],
+                action_hint="Open the YUVEXA mobile app to acknowledge this announcement.",
+            )
+        return _to_out(saved, actor.employee_id)
 
     async def archive(
         self, actor: AuthenticatedEmployeeContext, ann_id: uuid.UUID

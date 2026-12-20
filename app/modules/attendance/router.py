@@ -5,9 +5,12 @@ from datetime import UTC, date, datetime
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_permissions, require_roles
+from app.core.config import Settings
+from app.core.dependencies import get_app_settings, require_permissions, require_roles
 from app.core.logging import request_id_ctx
 from app.db.session import get_db_session
+from app.integrations.resend_email import ResendEmailClient
+from app.integrations.workflow_email import WorkflowEmailNotifier
 from app.modules.attendance.repository import SQLAlchemyAttendanceRepository
 from app.modules.attendance.schemas import (
     AdjustmentCreateIn,
@@ -26,8 +29,14 @@ from app.schemas.common import ApiResponse, PaginationMeta, ok_response
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
 
-def get_attendance_service(db: AsyncSession = Depends(get_db_session)) -> AttendanceService:
-    return AttendanceService(SQLAlchemyAttendanceRepository(db))
+def get_attendance_service(
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> AttendanceService:
+    return AttendanceService(
+        SQLAlchemyAttendanceRepository(db),
+        email_notifier=WorkflowEmailNotifier(db, ResendEmailClient(settings)),
+    )
 
 
 @router.post("/check-in", response_model=ApiResponse[AttendanceRecordOut])

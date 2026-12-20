@@ -1,8 +1,11 @@
+import logging
 import uuid
 from pathlib import PurePosixPath
 
 from app.core.exceptions import AppError, ForbiddenError, NotFoundError
+from app.integrations.google_workspace import GoogleWorkspaceProtocol
 from app.integrations.supabase_storage import StorageClient
+from app.integrations.workflow_email import WorkflowEmailNotifierProtocol
 from app.models.advanced import DocumentItemRecord
 from app.models.business import AuditLog
 from app.modules.authorization.permissions import RoleCode
@@ -54,9 +57,19 @@ def _safe_extension(filename: str) -> str:
 
 
 class DocumentService:
-    def __init__(self, repo: DocumentRepository, storage: StorageClient) -> None:
+    def __init__(
+        self,
+        repo: DocumentRepository,
+        storage: StorageClient,
+        *,
+        google_workspace: GoogleWorkspaceProtocol | None = None,
+        email_notifier: WorkflowEmailNotifierProtocol | None = None,
+    ) -> None:
         self._repo = repo
         self._storage = storage
+        self._google_workspace = google_workspace
+        self._email_notifier = email_notifier
+        self._logger = logging.getLogger(__name__)
 
     def _can_view(self, actor: AuthenticatedEmployeeContext, doc: DocumentItemRecord) -> bool:
         if actor.role_code in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
@@ -147,6 +160,54 @@ class DocumentService:
         except Exception:
             await self._storage.delete_object(bucket=PRIVATE_BUCKET, object_path=object_path)
             raise
+
+        if self._google_workspace and self._google_workspace.is_drive_configured:
+            try:
+                drive_file = await self._google_workspace.upload_document(
+                    file_name=PurePosixPath(file_name).name,
+                    mime_type=mime_type,
+                    content=content,
+                    description=f"{title.strip()} ({category}) • Uploaded by {actor.full_name}",
+                )
+                await self._repo.add_audit_log(
+                    AuditLog(
+                        actor_employee_id=actor.employee_id,
+                        action="DOCUMENT_MIRRORED_TO_DRIVE",
+                        entity_type="document",
+                        entity_id=doc.id,
+                        metadata_json={
+                            "drive_file_id": drive_file.id,
+                            "web_view_link": drive_file.web_view_link,
+                        },
+                    )
+                )
+            except Exception as exc:  # pragma: no cover - non-blocking Workspace hook
+                self._logger.warning(
+                    "Google Drive mirror failed for document %s (%s)",
+                    doc.id,
+                    type(exc).__name__,
+                )
+        if (
+            self._email_notifier is not None
+            and target_owner is not None
+            and target_owner != actor.employee_id
+        ):
+            await self._email_notifier.notify_employee(
+                employee_id=target_owner,
+                category="document",
+                subject=f"New Document Shared: {doc.title}",
+                heading="New Document Available",
+                badge_label=doc.category,
+                summary=(
+                    f"HR ({actor.full_name}) uploaded a document to your YUVEXA profile."
+                ),
+                details=[
+                    ("Document", doc.title),
+                    ("Category", doc.category),
+                    ("File", doc.file_name),
+                ],
+                action_hint="Open Documents in YUVEXA CRM to view or download this file.",
+            )
         return _to_out(doc)
 
     async def list_documents(
@@ -225,6 +286,7 @@ class DocumentService:
         doc = await self._repo.get_by_id(document_id)
         if doc is None:
             raise NotFoundError("Document not found.")
+        prev_verification = doc.verification_status
         updates = payload.model_dump(exclude_unset=True)
         for k, v in updates.items():
             setattr(doc, k, v)
@@ -238,6 +300,28 @@ class DocumentService:
                 metadata_json={"updated_fields": sorted(updates.keys())},
             )
         )
+        if (
+            self._email_notifier is not None
+            and doc.owner_employee_id is not None
+            and "verification_status" in updates
+            and doc.verification_status != prev_verification
+            and doc.verification_status in ("Verified", "Rejected")
+        ):
+            await self._email_notifier.notify_employee(
+                employee_id=doc.owner_employee_id,
+                category="document",
+                subject=f"Document {doc.verification_status}: {doc.title}",
+                heading=f"Document {doc.verification_status}",
+                badge_label=doc.verification_status,
+                summary=(
+                    f"HR ({actor.full_name}) marked '{doc.title}' as {doc.verification_status}."
+                ),
+                details=[
+                    ("Document", doc.title),
+                    ("Category", doc.category),
+                    ("Status", doc.verification_status),
+                ],
+            )
         return _to_out(doc)
 
     async def archive_document(
@@ -254,4 +338,13 @@ class DocumentService:
             raise ForbiddenError("Not authorized to archive this document.")
         doc.status = "Archived"
         await self._repo.flush()
+        await self._repo.add_audit_log(
+            AuditLog(
+                actor_employee_id=actor.employee_id,
+                action="DOCUMENT_ARCHIVED",
+                entity_type="document",
+                entity_id=doc.id,
+                metadata_json={"category": doc.category},
+            )
+        )
         return _to_out(doc)

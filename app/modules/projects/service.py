@@ -149,11 +149,9 @@ class ProjectService:
             raise NotFoundError("Project not found.")
 
         is_admin = actor.role_code in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
-        is_owner_or_mgr = (
-            proj.owner_employee_id == actor.employee_id or actor.role_code == RoleCode.MANAGER
-        )
-        if not (is_admin or is_owner_or_mgr):
-            raise ForbiddenError("Not authorized to update this project.")
+        is_owner = proj.owner_employee_id == actor.employee_id
+        if not (is_admin or is_owner):
+            raise ForbiddenError("Only project owners or HR/Super Admin can update this project.")
 
         updates = payload.model_dump(exclude_unset=True)
         if "owner_employee_id" in updates and updates["owner_employee_id"] is not None:
@@ -170,6 +168,15 @@ class ProjectService:
         for k, v in updates.items():
             setattr(proj, k, v)
         await self._repo.flush()
+        await self._repo.add_audit_log(
+            AuditLog(
+                actor_employee_id=actor.employee_id,
+                action="PROJECT_UPDATED",
+                entity_type="project",
+                entity_id=project_id,
+                metadata_json={"updated_fields": sorted(updates.keys())},
+            )
+        )
         return _to_out((await self._repo.get_by_id(project_id)) or proj)
 
     async def add_member(
@@ -182,7 +189,7 @@ class ProjectService:
         if proj is None:
             raise NotFoundError("Project not found.")
         if not (
-            actor.role_code in (RoleCode.MANAGER, RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+            actor.role_code in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
             or proj.owner_employee_id == actor.employee_id
         ):
             raise ForbiddenError("Not authorized to modify project membership.")
@@ -216,7 +223,7 @@ class ProjectService:
         if proj is None:
             raise NotFoundError("Project not found.")
         if not (
-            actor.role_code in (RoleCode.MANAGER, RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
+            actor.role_code in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN)
             or proj.owner_employee_id == actor.employee_id
         ):
             raise ForbiddenError("Not authorized to modify project membership.")

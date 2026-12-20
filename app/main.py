@@ -67,16 +67,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         req_token = request_id_ctx.set(req_id)
         actor_token = actor_id_ctx.set(None)
         start = time.perf_counter()
+        status_code = 500
         try:
             response = await call_next(request)
+            status_code = response.status_code
         finally:
             duration_ms = round((time.perf_counter() - start) * 1000, 2)
             logger.info(
-                "HTTP request processed",
+                "%s %s -> %s (%.2fms)",
+                request.method,
+                request.url.path,
+                status_code,
+                duration_ms,
                 extra={
                     "extra_fields": {
                         "method": request.method,
                         "path": request.url.path,
+                        "status_code": status_code,
                         "duration_ms": duration_ms,
                     }
                 },

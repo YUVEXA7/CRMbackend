@@ -46,6 +46,24 @@ class PayrollTransitionIn(BaseModel):
     comment: str | None = Field(default=None, max_length=500)
 
 
+class PayrollRunItemOut(BaseModel):
+    employee_id: uuid.UUID
+    employee_name: str
+    employee_code: str
+    gross_amount: Decimal
+    deductions_amount: Decimal
+    net_amount: Decimal
+
+
+class PayrollPrefillItemOut(BaseModel):
+    employee_id: uuid.UUID
+    employee_name: str
+    employee_code: str
+    department: str
+    gross_amount: Decimal
+    deductions_amount: Decimal
+
+
 class PayrollRunOut(BaseModel):
     id: uuid.UUID
     payroll_period_id: uuid.UUID
@@ -60,6 +78,7 @@ class PayrollRunOut(BaseModel):
     reviewed_by_employee_id: uuid.UUID | None = None
     approved_by_employee_id: uuid.UUID | None = None
     published_at: datetime | None = None
+    items: list[PayrollRunItemOut] = Field(default_factory=list)
 
 
 class PayslipOut(BaseModel):

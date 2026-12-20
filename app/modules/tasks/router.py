@@ -4,9 +4,12 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_permissions, require_roles
+from app.core.config import Settings
+from app.core.dependencies import get_app_settings, require_permissions, require_roles
 from app.core.logging import request_id_ctx
 from app.db.session import get_db_session
+from app.integrations.resend_email import ResendEmailClient
+from app.integrations.workflow_email import WorkflowEmailNotifier
 from app.modules.authorization.permissions import PermissionCode, RoleCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.tasks.repository import SQLAlchemyTaskRepository
@@ -23,8 +26,14 @@ from app.schemas.common import ApiResponse, PaginationMeta, ok_response
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
 
-def get_task_service(db: AsyncSession = Depends(get_db_session)) -> TaskService:
-    return TaskService(SQLAlchemyTaskRepository(db))
+def get_task_service(
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_app_settings),
+) -> TaskService:
+    return TaskService(
+        SQLAlchemyTaskRepository(db),
+        email_notifier=WorkflowEmailNotifier(db, ResendEmailClient(settings)),
+    )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ApiResponse[TaskOut])

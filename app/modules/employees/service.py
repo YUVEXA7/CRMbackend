@@ -4,12 +4,14 @@ from datetime import UTC, datetime
 
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
 from app.integrations.resend_email import EmailClient
+from app.integrations.supabase_auth import AuthAdminClient
 from app.models.business import AuditLog
 from app.models.identity import Employee
 from app.modules.authorization.permissions import RoleCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.employees.repository import EmployeeRepository
 from app.modules.employees.schemas import (
+    AuditLogOut,
     DepartmentOut,
     DesignationOut,
     EmployeeAdminUpdateIn,
@@ -17,6 +19,7 @@ from app.modules.employees.schemas import (
     EmployeeDetailOut,
     EmployeeDirectoryOut,
     ReportingInfoOut,
+    ResendInviteOut,
     RoleAssignIn,
     RoleOut,
     SelfProfileUpdateIn,
@@ -75,9 +78,12 @@ class EmployeeService:
         self,
         repo: EmployeeRepository,
         email_client: EmailClient | None = None,
+        *,
+        auth_admin: AuthAdminClient | None = None,
     ) -> None:
         self._repo = repo
         self._email_client = email_client
+        self._auth_admin = auth_admin
         self._logger = logging.getLogger(__name__)
 
     async def _resolve_manager_names(self, employees: list[Employee]) -> dict[uuid.UUID, str]:
@@ -190,6 +196,14 @@ class EmployeeService:
         if actor.role_code not in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
             raise ForbiddenError("Only HR Admin or Super Admin can create employees.")
 
+        if actor.role_code != RoleCode.SUPER_ADMIN and payload.role_code in (
+            RoleCode.HR_ADMIN.value,
+            RoleCode.SUPER_ADMIN.value,
+        ):
+            raise ForbiddenError(
+                "Only Super Admin can create HR Admin or Super Admin accounts."
+            )
+
         existing = await self._repo.get_by_code_or_email(
             payload.employee_code, str(payload.work_email)
         )
@@ -267,6 +281,16 @@ class EmployeeService:
         if emp is None:
             raise NotFoundError("Employee not found.")
 
+        if (
+            emp.role
+            and emp.role.code == RoleCode.SUPER_ADMIN.value
+            and actor.role_code != RoleCode.SUPER_ADMIN
+        ):
+            raise ForbiddenError("Only Super Admin can modify a Super Admin account.")
+
+        if emp.id == actor.employee_id and payload.status in ("Inactive", "Suspended"):
+            raise ConflictError("You cannot deactivate or suspend your own active account.")
+
         if payload.reporting_manager_id == employee_id:
             raise ConflictError("An employee cannot report to themselves.")
         if payload.reporting_manager_id is not None:
@@ -280,6 +304,17 @@ class EmployeeService:
             setattr(emp, field, value)
 
         updated = await self._repo.update(emp)
+        if (
+            "status" in updates
+            and updates["status"] != previous_status
+            and emp.auth_user_id is not None
+            and self._auth_admin is not None
+            and self._auth_admin.is_configured
+        ):
+            await self._auth_admin.set_user_banned(
+                auth_user_id=emp.auth_user_id,
+                banned=updates["status"] != "Active",
+            )
         await self._repo.add_audit_log(
             AuditLog(
                 actor_employee_id=actor.employee_id,
@@ -379,3 +414,96 @@ class EmployeeService:
             )
         )
         return await self._detail_with_manager(updated)
+
+    async def resend_invite(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        employee_id: uuid.UUID,
+    ) -> ResendInviteOut:
+        if actor.role_code not in (RoleCode.HR_ADMIN, RoleCode.SUPER_ADMIN):
+            raise ForbiddenError("Only HR Admin or Super Admin can resend invitations.")
+        emp = await self._repo.get_by_id(employee_id)
+        if emp is None:
+            raise NotFoundError("Employee not found.")
+        if (
+            emp.role
+            and emp.role.code == RoleCode.SUPER_ADMIN.value
+            and actor.role_code != RoleCode.SUPER_ADMIN
+        ):
+            raise ForbiddenError("Only Super Admin can manage Super Admin invitations.")
+        if emp.status != "Active":
+            raise ConflictError("Only Active employees can receive an activation invitation.")
+
+        welcome_sent = False
+        otp_sent = False
+        if self._email_client and self._email_client.is_configured:
+            try:
+                welcome_sent = await self._email_client.send_welcome_email(
+                    to_email=emp.work_email,
+                    full_name=emp.full_name,
+                    employee_code=emp.employee_code,
+                    department=emp.department.name if emp.department else "YUVEXA",
+                    designation=emp.designation.title if emp.designation else "Team Member",
+                )
+            except Exception as exc:  # pragma: no cover - defensive best-effort
+                self._logger.warning(
+                    "Resend welcome email failed for %s (%s)",
+                    emp.employee_code,
+                    type(exc).__name__,
+                )
+
+            if self._auth_admin and self._auth_admin.is_configured:
+                await self._auth_admin.ensure_user_exists(emp.work_email)
+                otp_code = await self._auth_admin.generate_email_otp(
+                    email=emp.work_email,
+                    link_type="magiclink",
+                )
+                if otp_code:
+                    otp_sent = await self._email_client.send_otp_email(
+                        to_email=emp.work_email,
+                        full_name=emp.full_name,
+                        otp_code=otp_code,
+                        purpose="activation",
+                    )
+
+        await self._repo.add_audit_log(
+            AuditLog(
+                actor_employee_id=actor.employee_id,
+                action="EMPLOYEE_INVITE_RESENT",
+                entity_type="employee",
+                entity_id=emp.id,
+                metadata_json={"welcome_sent": welcome_sent, "otp_sent": otp_sent},
+            )
+        )
+        return ResendInviteOut(
+            employee_id=emp.id,
+            work_email=emp.work_email,
+            welcome_sent=welcome_sent,
+            otp_sent=otp_sent,
+        )
+
+    async def list_audit_logs(
+        self,
+        actor: AuthenticatedEmployeeContext,
+        *,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[AuditLogOut], int]:
+        if actor.role_code != RoleCode.SUPER_ADMIN:
+            raise ForbiddenError("Only Super Admin can inspect organization audit logs.")
+        items, total = await self._repo.list_audit_logs(page=page, page_size=page_size)
+        actor_ids = {item.actor_employee_id for item in items}
+        names = await self._repo.get_names_by_ids(actor_ids) if actor_ids else {}
+        return [
+            AuditLogOut(
+                id=item.id,
+                actor_employee_id=item.actor_employee_id,
+                actor_name=names.get(item.actor_employee_id, "System"),
+                action=item.action,
+                entity_type=item.entity_type,
+                entity_id=item.entity_id,
+                metadata_json=dict(item.metadata_json or {}),
+                created_at=item.created_at,
+            )
+            for item in items
+        ], total

@@ -8,7 +8,10 @@ from app.core.config import Settings
 from app.core.dependencies import get_app_settings, require_permissions
 from app.core.logging import request_id_ctx
 from app.db.session import get_db_session
+from app.integrations.google_workspace import GoogleWorkspaceClient
+from app.integrations.resend_email import ResendEmailClient
 from app.integrations.supabase_storage import SupabaseStorageClient
+from app.integrations.workflow_email import WorkflowEmailNotifier
 from app.modules.authorization.permissions import PermissionCode
 from app.modules.authorization.policies import AuthenticatedEmployeeContext
 from app.modules.documents.repository import SQLAlchemyDocumentRepository
@@ -23,7 +26,12 @@ def get_document_service(
     db: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_app_settings),
 ) -> DocumentService:
-    return DocumentService(SQLAlchemyDocumentRepository(db), SupabaseStorageClient(settings))
+    return DocumentService(
+        SQLAlchemyDocumentRepository(db),
+        SupabaseStorageClient(settings),
+        google_workspace=GoogleWorkspaceClient(settings),
+        email_notifier=WorkflowEmailNotifier(db, ResendEmailClient(settings)),
+    )
 
 
 @router.post(

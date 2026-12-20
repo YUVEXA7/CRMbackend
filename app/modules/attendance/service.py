@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta, timezone
 
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.integrations.workflow_email import WorkflowEmailNotifierProtocol
 from app.models.business import (
     AttendanceAdjustmentRequest,
     AttendanceAuditLog,
@@ -64,8 +65,14 @@ def _to_adj_out(adj: AttendanceAdjustmentRequest) -> AdjustmentOut:
 
 
 class AttendanceService:
-    def __init__(self, repo: AttendanceRepository) -> None:
+    def __init__(
+        self,
+        repo: AttendanceRepository,
+        *,
+        email_notifier: WorkflowEmailNotifierProtocol | None = None,
+    ) -> None:
         self._repo = repo
+        self._email_notifier = email_notifier
 
     async def get_today(self, actor: AuthenticatedEmployeeContext) -> AttendanceRecordOut | None:
         today = _office_today(datetime.now(UTC))
@@ -308,6 +315,24 @@ class AttendanceService:
             status="Pending",
         )
         saved = await self._repo.save_adjustment(adj)
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_audience(
+                audience="HR",
+                category="attendance",
+                subject=f"Attendance Adjustment Submitted: {actor.full_name}",
+                heading="Attendance Adjustment Pending Review",
+                badge_label="Pending",
+                summary=f"{actor.full_name} requested an adjustment for {saved.attendance_date}.",
+                details=[
+                    ("Employee", actor.full_name),
+                    ("Date", saved.attendance_date.isoformat()),
+                    (
+                        "Requested",
+                        f"{saved.requested_check_in} - {saved.requested_check_out}",
+                    ),
+                    ("Reason", saved.reason),
+                ],
+            )
         return _to_adj_out(saved)
 
     async def decide_adjustment(
@@ -333,6 +358,63 @@ class AttendanceService:
         adj.reviewed_by_employee_id = actor.employee_id
         adj.reviewed_at = datetime.now(UTC)
         adj.review_comment = payload.comment or ("Approved by HR" if approve else "Rejected by HR")
+
+        prev_rec_state: dict | None = None
+        new_rec_state: dict[str, object] = {
+            "status": adj.status,
+            "comment": adj.review_comment,
+        }
+        if approve:
+            check_in_utc = datetime.combine(
+                adj.attendance_date, adj.requested_check_in, tzinfo=OFFICE_TIMEZONE
+            ).astimezone(UTC)
+            check_out_utc = datetime.combine(
+                adj.attendance_date, adj.requested_check_out, tzinfo=OFFICE_TIMEZONE
+            ).astimezone(UTC)
+            total_minutes = max(0, int((check_out_utc - check_in_utc).total_seconds() // 60))
+            rec_status = (
+                "Completed" if total_minutes >= MINIMUM_SHIFT_MINUTES else "Half Day"
+            )
+            existing_rec = await self._repo.get_by_employee_and_date(
+                adj.employee_id, adj.attendance_date
+            )
+            if existing_rec is not None:
+                prev_rec_state = {
+                    "check_in_at": (
+                        existing_rec.check_in_at.isoformat() if existing_rec.check_in_at else None
+                    ),
+                    "check_out_at": (
+                        existing_rec.check_out_at.isoformat()
+                        if existing_rec.check_out_at
+                        else None
+                    ),
+                    "total_minutes": existing_rec.total_minutes,
+                    "status": existing_rec.status,
+                }
+                rec = existing_rec
+            else:
+                office = getattr(adj.employee, "office_location", None) or "YUVEXA Bengaluru HQ"
+                rec = AttendanceRecord(
+                    employee_id=adj.employee_id,
+                    attendance_date=adj.attendance_date,
+                    office_location=office,
+                )
+            rec.check_in_at = check_in_utc
+            rec.check_out_at = check_out_utc
+            rec.total_minutes = total_minutes
+            rec.status = rec_status
+            saved_rec = await self._repo.save_record(rec)
+            adj.attendance_record_id = saved_rec.id
+            new_rec_state.update(
+                {
+                    "attendance_record_id": str(saved_rec.id),
+                    "check_in_at": check_in_utc.isoformat(),
+                    "check_out_at": check_out_utc.isoformat(),
+                    "total_minutes": total_minutes,
+                    "attendance_status": rec_status,
+                }
+            )
+
         saved = await self._repo.save_adjustment(adj)
         await self._repo.add_audit(
             AttendanceAuditLog(
@@ -340,7 +422,24 @@ class AttendanceService:
                 adjustment_request_id=saved.id,
                 actor_employee_id=actor.employee_id,
                 action="ADJUSTMENT_APPROVED" if approve else "ADJUSTMENT_REJECTED",
-                new_state={"status": saved.status, "comment": saved.review_comment},
+                previous_state=prev_rec_state,
+                new_state=new_rec_state,
             )
         )
+        if self._email_notifier is not None:
+            await self._email_notifier.notify_employee(
+                employee_id=saved.employee_id,
+                category="attendance",
+                subject=f"Attendance Adjustment {saved.status}",
+                heading=f"Adjustment Request {saved.status}",
+                badge_label=saved.status,
+                summary=(
+                    f"HR reviewed your attendance adjustment request for {saved.attendance_date}."
+                ),
+                details=[
+                    ("Date", saved.attendance_date.isoformat()),
+                    ("Reason", saved.reason),
+                    ("HR Comment", saved.review_comment or "-"),
+                ],
+            )
         return _to_adj_out(saved)

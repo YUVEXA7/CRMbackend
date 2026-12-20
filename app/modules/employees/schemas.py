@@ -1,6 +1,7 @@
 import re
 import uuid
-from datetime import date
+from datetime import date, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -95,7 +96,10 @@ class EmployeeCreateIn(BaseModel):
     department_id: uuid.UUID
     designation_id: uuid.UUID
     reporting_manager_id: uuid.UUID | None = None
-    role_code: str = "employee"
+    role_code: str = Field(
+        default="employee",
+        pattern="^(employee|manager|hr_admin|super_admin)$",
+    )
     joining_date: date
     employment_type: str = "Full-Time"
     office_location: str = "YUVEXA Bengaluru HQ"
@@ -137,3 +141,21 @@ class EmployeeAdminUpdateIn(BaseModel):
 class ReportingInfoOut(BaseModel):
     employee_id: uuid.UUID
     reporting_manager: EmployeeDirectoryOut | None = None
+
+
+class ResendInviteOut(BaseModel):
+    employee_id: uuid.UUID
+    work_email: str
+    welcome_sent: bool
+    otp_sent: bool
+
+
+class AuditLogOut(BaseModel):
+    id: uuid.UUID
+    actor_employee_id: uuid.UUID
+    actor_name: str
+    action: str
+    entity_type: str
+    entity_id: uuid.UUID | None = None
+    metadata_json: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime

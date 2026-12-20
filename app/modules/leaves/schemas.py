@@ -66,6 +66,31 @@ class LeaveDecisionIn(BaseModel):
 
 
 class HolidayOut(BaseModel):
+    id: uuid.UUID | None = None
     holiday_date: date
     name: str
     holiday_type: str
+
+
+class HolidayCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    holiday_date: date
+    name: str = Field(min_length=2, max_length=120)
+    holiday_type: str = Field(
+        default="Company",
+        pattern="^(National|Regional|Company|Optional)$",
+    )
+
+
+class BalanceInitIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    year: int = Field(ge=2020, le=2100)
+    employee_id: uuid.UUID | None = None
+
+
+class BalanceInitOut(BaseModel):
+    year: int
+    employees_processed: int
+    balances_created: int
