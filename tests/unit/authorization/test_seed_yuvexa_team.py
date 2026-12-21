@@ -9,8 +9,8 @@ def test_yuvexa_team_roster_and_catalogs() -> None:
 
     emails = [m.work_email for m in YUVEXA_TEAM_ROSTER]
     codes = [m.employee_code for m in YUVEXA_TEAM_ROSTER]
-    assert len(emails) == len(set(emails)) == 8
-    assert len(codes) == len(set(codes)) == 8
+    assert len(emails) == len(set(emails)) == 9
+    assert len(codes) == len(set(codes)) == 9
     assert all(e.endswith("@yuvexa.co.in") for e in emails)
 
     by_email = {m.work_email: m for m in YUVEXA_TEAM_ROSTER}
@@ -20,6 +20,10 @@ def test_yuvexa_team_roster_and_catalogs() -> None:
     assert by_email["anagharprabhu@yuvexa.co.in"].department_name == "People & HR"
     assert by_email["chiragshetty@yuvexa.co.in"].department_name == "IT"
     assert by_email["darshanurs@yuvexa.co.in"].department_name == "IT"
+    assert by_email["chandramouli@yuvexa.co.in"].role_code == "employee"
+    assert by_email["chandramouli@yuvexa.co.in"].department_name == "IT"
+    assert by_email["chandramouli@yuvexa.co.in"].designation_title == "IT Engineer"
+    assert by_email["chandramouli@yuvexa.co.in"].status == "Active"
     assert by_email["dhanushurs@yuvexa.co.in"].department_name == "Sales"
     assert by_email["krishnkumar@yuvexa.co.in"].department_name == "Sales"
     assert by_email["sindhuri@yuvexa.co.in"].department_name == "Sales"

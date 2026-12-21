@@ -120,6 +120,16 @@ YUVEXA_TEAM_ROSTER: tuple[TeamMemberSpec, ...] = (
         manager_email="adityapai@yuvexa.co.in",
         status="Suspended",
     ),
+    TeamMemberSpec(
+        employee_code="YUV-009",
+        full_name="Chandra Mouli",
+        work_email="chandramouli@yuvexa.co.in",
+        role_code="employee",
+        department_name="IT",
+        designation_title="IT Engineer",
+        manager_email="adityapai@yuvexa.co.in",
+        status="Active",
+    ),
 )
 
 

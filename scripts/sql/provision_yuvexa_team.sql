@@ -9,6 +9,7 @@
 --   Krishn Kumar     (krishnkumar@yuvexa.co.in)  -> employee    | Sales         | Active
 --   Sindhuri Margala (sindhuri@yuvexa.co.in)     -> employee    | Sales         | Active
 --   Ganesh Munigonda (ganeshm@yuvexa.co.in)      -> employee    | Sales         | Suspended
+--   Chandra Mouli    (chandramouli@yuvexa.co.in) -> employee    | IT            | Active
 -- Note: admin@yuvexa.co.in is omitted as a shared mailbox for least-privilege security.
 
 BEGIN;
@@ -146,7 +147,8 @@ BEGIN
       ('YUV-005', 'Dhanush Urs',      'dhanushurs@yuvexa.co.in',    'employee',    'Sales',       'Sales Executive',  'Active'),
       ('YUV-006', 'Krishn Kumar',     'krishnkumar@yuvexa.co.in',   'employee',    'Sales',       'Sales Executive',  'Active'),
       ('YUV-007', 'Sindhuri Margala', 'sindhuri@yuvexa.co.in',      'employee',    'Sales',       'Sales Executive',  'Active'),
-      ('YUV-008', 'Ganesh Munigonda', 'ganeshm@yuvexa.co.in',       'employee',    'Sales',       'Sales Executive',  'Suspended')
+      ('YUV-008', 'Ganesh Munigonda', 'ganeshm@yuvexa.co.in',       'employee',    'Sales',       'Sales Executive',  'Suspended'),
+      ('YUV-009', 'Chandra Mouli',    'chandramouli@yuvexa.co.in',  'employee',    'IT',          'IT Engineer',      'Active')
     ) AS t(pref_code, full_name, work_email, role_code, dept_name, desig_title, status)
   LOOP
     SELECT id INTO v_dept_id FROM departments WHERE name = v_rec.dept_name LIMIT 1;
@@ -204,7 +206,8 @@ BEGIN
       'dhanushurs@yuvexa.co.in',
       'krishnkumar@yuvexa.co.in',
       'sindhuri@yuvexa.co.in',
-      'ganeshm@yuvexa.co.in'
+      'ganeshm@yuvexa.co.in',
+      'chandramouli@yuvexa.co.in'
     )
     AND id <> v_aditya_id;
   END IF;
@@ -240,7 +243,8 @@ WHERE e.status = 'Active'
     'chiragshetty@yuvexa.co.in',
     'dhanushurs@yuvexa.co.in',
     'krishnkumar@yuvexa.co.in',
-    'sindhuri@yuvexa.co.in'
+    'sindhuri@yuvexa.co.in',
+    'chandramouli@yuvexa.co.in'
   )
 ON CONFLICT (employee_id, leave_type_id, year) DO NOTHING;
 
