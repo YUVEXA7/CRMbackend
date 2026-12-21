@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     PORT: int = 8000
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    LOG_FORMAT: Literal["uvicorn", "json"] = "uvicorn"
 
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/yuvexa_dev"
     TEST_DATABASE_URL: str | None = None

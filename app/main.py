@@ -38,7 +38,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
-    configure_logging(cfg.LOG_LEVEL)
+    configure_logging(cfg.LOG_LEVEL, cfg.LOG_FORMAT)
 
     app = FastAPI(
         title=cfg.APP_NAME,
@@ -73,7 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status_code = response.status_code
         finally:
             duration_ms = round((time.perf_counter() - start) * 1000, 2)
-            logger.info(
+            log_fn = logger.info if cfg.LOG_FORMAT == "json" else logger.debug
+            log_fn(
                 "%s %s -> %s (%.2fms)",
                 request.method,
                 request.url.path,

@@ -175,3 +175,17 @@ async def test_brand_logo_static_asset_served(async_client: AsyncClient) -> None
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "image/png"
     assert resp.content.startswith(b"\x89PNG")
+
+
+def test_configure_logging_keeps_uvicorn_access_enabled() -> None:
+    import logging
+
+    from app.core.logging import StructuredJsonFormatter, configure_logging
+
+    configure_logging("INFO", "uvicorn")
+    assert logging.getLogger("uvicorn.access").getEffectiveLevel() == logging.INFO
+    assert logging.getLogger("httpx").level == logging.WARNING
+
+    configure_logging("INFO", "json")
+    assert isinstance(logging.getLogger().handlers[0].formatter, StructuredJsonFormatter)
+    configure_logging("INFO", "uvicorn")
