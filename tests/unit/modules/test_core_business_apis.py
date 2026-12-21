@@ -672,7 +672,7 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
             )
         ).status_code == 422
 
-        # 3. Attendance: check-in, duplicate, <9h (Half Day), >=9h (Completed), HR edit
+        # 3. Attendance: check-in, duplicate, <4h Absent, 4h-9h Half Day, >=9h Completed, HR edit
         assert (await client.post("/api/v1/attendance/check-out", headers=emp_h)).status_code == 409
         ci = await client.post("/api/v1/attendance/check-in", headers=emp_h, json={})
         assert ci.status_code == 200
@@ -680,12 +680,25 @@ async def test_core_business_apis_end_to_end_and_security(test_settings: Setting
         assert (
             await client.post("/api/v1/attendance/check-in", headers=emp_h, json={})
         ).status_code == 409
-        co_early = await client.post("/api/v1/attendance/check-out", headers=emp_h)
-        assert co_early.status_code == 200
-        assert co_early.json()["data"]["status"] == "Half Day"
-        # Cannot check in again after Half Day check-out
+        co_absent = await client.post("/api/v1/attendance/check-out", headers=emp_h)
+        assert co_absent.status_code == 200
+        assert co_absent.json()["data"]["status"] == "Absent"
+        # Cannot check in again after <4h Absent check-out
         assert (
             await client.post("/api/v1/attendance/check-in", headers=emp_h, json={})
+        ).status_code == 409
+
+        # 4h..<9h shift -> Half Day
+        ci_half = await client.post("/api/v1/attendance/check-in", headers=mgr_h, json={})
+        assert ci_half.status_code == 200
+        mgr_rec = next(r for r in store.attendance if str(r.id) == ci_half.json()["data"]["id"])
+        mgr_rec.check_in_at = datetime.now(UTC) - timedelta(hours=4, minutes=15)
+        co_half = await client.post("/api/v1/attendance/check-out", headers=mgr_h)
+        assert co_half.status_code == 200
+        assert co_half.json()["data"]["status"] == "Half Day"
+        assert 240 <= co_half.json()["data"]["total_minutes"] < 540
+        assert (
+            await client.post("/api/v1/attendance/check-in", headers=mgr_h, json={})
         ).status_code == 409
 
         # Full 9h+ shift for another employee -> Completed

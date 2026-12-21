@@ -479,6 +479,32 @@ async def test_rbac_isolation_and_completed_workflows(test_settings: Settings) -
         assert synced2.status == "Half Day"
         assert synced2.total_minutes == 300
 
+        # Under 4h approved adjustment syncs AttendanceRecord to Absent
+        adj3 = await client.post(
+            "/api/v1/attendance/adjustments",
+            headers=emp_h,
+            json={
+                "attendance_date": "2026-12-12",
+                "requested_check_in": "09:00:00",
+                "requested_check_out": "12:30:00",
+                "reason": "Left early under 4h",
+            },
+        )
+        adj3_id = adj3.json()["data"]["id"]
+        assert (
+            await client.post(
+                f"/api/v1/attendance/adjustments/{adj3_id}/approve",
+                headers=hr_h,
+                json={"comment": "Approved short punch"},
+            )
+        ).status_code == 200
+        synced3 = next(
+            r for r in store.attendance
+            if r.employee_id == store.emp_id and r.attendance_date == date(2026, 12, 12)
+        )
+        assert synced3.status == "Absent"
+        assert synced3.total_minutes == 210
+
         # 5. Leaves holidays CRUD & annual balances init
         deny_hol = await client.post(
             "/api/v1/leaves/holidays",
